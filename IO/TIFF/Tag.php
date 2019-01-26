@@ -75,7 +75,7 @@ class IO_TIFF_Tag {
             if (is_array($data)) {
                 $n = count($data);
                 foreach ($data as $i => $d) {
-                    if ($opts['omit'] && (16 < $i) && ($i < ($n - 16))) {
+                    if ((! empty($opts['omit'])) && (16 < $i) && ($i < ($n - 16))) {
                         if ($i === 17) {
                             echo " ...";
                         }

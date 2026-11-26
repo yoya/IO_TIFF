@@ -171,6 +171,36 @@ $tiff = new IO_TIFF();
 $tiff->addIFDRemoveList('GPSInfo');
 check('addIFDRemoveList', ['GPSInfo' => true], $tiff->IFDRemoveList);
 
+// TIFF 6.0 field types 6-13, in both byte orders
+foreach ([true, false] as $bigEndian) {
+    $bo = $bigEndian ? 'MM' : 'II';
+    $s = $bigEndian ? 'n' : 'v';
+    $l = $bigEndian ? 'N' : 'V';
+    $f = $bigEndian ? 'G' : 'g';
+    $d = $bigEndian ? 'E' : 'e';
+    $tiff = parseTIFF(tiff($bigEndian, [[0xC000, 6, 2, "\x80\x7f"],
+                                        [0xC001, 7, 5, "a\0b\xffc"],
+                                        [0xC002, 8, 2, pack($s.$s, 0xfffe, 0x7fff)],
+                                        [0xC003, 9, 1, pack($l, 0xfffffffd)],
+                                        [0xC004, 10, 1, pack($l.$l, 0xffffffff, 3)],
+                                        [0xC005, 11, 2, pack($f.$f, 0.5, -4)],
+                                        [0xC006, 12, 1, pack($d, 1.0e100)],
+                                        [0xC007, 13, 1, pack($l, 1234)]]));
+    check("$bo SBYTE", [-128, 127], tagData($tiff, 0xC000));
+    check("$bo UNDEFINED", "a\0b\xffc", tagData($tiff, 0xC001));
+    check("$bo SSHORT", [-2, 32767], tagData($tiff, 0xC002));
+    check("$bo SLONG", [-3], tagData($tiff, 0xC003));
+    check("$bo SRATIONAL", [[-1, 3]], tagData($tiff, 0xC004));
+    check("$bo FLOAT x2", [0.5, -4.0], tagData($tiff, 0xC005));
+    check("$bo DOUBLE", [1.0e100], tagData($tiff, 0xC006));
+    check("$bo IFD", [1234], tagData($tiff, 0xC007));
+    list($out, $err) = dumpTIFF($tiff, []);
+    check("$bo dump types", [null, 1, 1, 1],
+          [$err, substr_count($out, "0xC000: Type:SBYTE Count:2 Data: [0]-128 [1]127\n"),
+           substr_count($out, "0xC002: Type:SSHORT Count:2 Data: [0]-2 [1]32767\n"),
+           substr_count($out, "0xC007: Type:IFD Count:1 Data: [0]1234\n")]);
+}
+
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');
 $code = 'set_include_path("/nonexistent"); require_once '.var_export($bitFile, true).';'

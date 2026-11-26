@@ -82,9 +82,18 @@ class IO_TIFF_Bit extends IO_Bit {
         }
         return [$numer, $denom];
     }
+    // type:6
+    function getSBYTE() {
+        return $this->getSI8();
+    }
     // type:7
     function getUNDEFINED($len) {
         return $this->getData($len);
+    }
+    // type:8
+    function getSSHORT() {
+        $v = $this->getSHORT();
+        return ($v < 0x8000) ? $v : ($v - 0x10000);
     }
     // type:9
     function getSLONG() {
@@ -159,9 +168,17 @@ class IO_TIFF_Bit extends IO_Bit {
             $this->putUI32LE($v[1]);
         }
     }
+    // type:6
+    function putSBYTE($v) {
+        $this->putSI8($v);
+    }
     // type:7
     function putUNDEFINED($v, $len) {
         $this->putData($v, $len);
+    }
+    // type:8
+    function putSSHORT($v) {
+        $this->putSHORT(($v < 0) ? ($v + 0x10000) : $v);
     }
     // type:9
     function putSLONG($v) {

@@ -451,7 +451,29 @@ foreach ([true, false] as $bigEndian) {
     check("$bo 3 pages build tag values", tagValues($tiff), tagValues($tiff2));
     check("$bo 3 pages build image data", imageData($tiff), imageData($tiff2));
     check("$bo 3 pages build again identical", bin2hex($out), bin2hex($tiff2->build()));
+    // IFDRemoveList: the IFD, the IFDs only it points to and the pointers are left out
+    $tiff->addIFDRemoveList('1th');
+    $tiff->addIFDRemoveList('2th.SubIFD0');
+    $tiff3 = parseTIFF($tiff->build());
+    check("$bo remove IFDs", ['0th', 'SubIFD0', '1th'], array_keys($tiff3->IFDs)); // old 2th is now 1th
+    check("$bo remove IFDs page", [2], $tiff3->IFDs['1th']->tagTable[0x0100]->data);
+    check("$bo remove IFDs pointer", false, isset($tiff3->IFDs['1th']->tagTable[0x014A]));
+    check("$bo remove IFDs kept", tagValues($tiff)['SubIFD0'], tagValues($tiff3)['SubIFD0']);
 }
+$tiff = parseTIFF(layoutTIFF(false, ['0th' => [[0x014A, 4, 2, ['ifds', ['SubIFD0', 'SubIFD1']]]],
+                                     'SubIFD0' => page(false, 10), 'SubIFD1' => page(false, 11)]));
+$tiff->addIFDRemoveList('SubIFD0');
+$tiff2 = parseTIFF($tiff->build());
+check("remove one of SubIFDs", [['0th', 'SubIFD0'], 1, [11]],
+      [array_keys($tiff2->IFDs), $tiff2->IFDs['0th']->tagTable[0x014A]->count, $tiff2->IFDs['SubIFD0']->tagTable[0x0100]->data]);
+$tiff = parseTIFF(file_get_contents(dirname(__FILE__).'/../test/IMG_1474.jpg'));
+$tiff->addIFDRemoveList('GPSInfo');
+$tiff->addIFDRemoveList('NoSuchIFD');
+$tiff2 = parseTIFF($tiff->build());
+check("remove GPSInfo", [['0th', 'Exif'], false],
+      [array_keys($tiff2->IFDs), isset($tiff2->IFDs['0th']->tagTable[0x8825])]);
+$tiff->addIFDRemoveList('0th');
+check("remove 0th", "build: IFD:0th can not be removed", buildError($tiff));
 
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');

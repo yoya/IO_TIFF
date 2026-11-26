@@ -125,7 +125,7 @@ class IO_TIFF {
          */
         $tagTables = [];  // ifdName => [tagNo => tag (copy)]
         $refs = [];  // ifdName => [tagNo => ['ifd', [ifdName or null, ...]] or ['data', [bytes, ...]]]
-        // IFD chain (0th, 1th, 2th, ...)
+        // IFD chain (0th, 1th, 2th, ...) without the removed ones
         $chainNames = [];
         foreach ($this->IFDs as $ifdName => $ifd) {
             if (preg_match('/^(\d+)th$/', $ifdName, $m)) {
@@ -133,8 +133,11 @@ class IO_TIFF {
             }
         }
         ksort($chainNames);
-        $chainNames = array_values($chainNames);
-        // the IFDs that are reachable from the chain
+        if (isset($this->IFDRemoveList["0th"])) {
+            throw new Exception("build: IFD:0th can not be removed");
+        }
+        $chainNames = array_values(array_diff($chainNames, array_keys($this->IFDRemoveList)));
+        // the IFDs that are reachable from the chain and not removed
         $queue = $chainNames;
         while (count($queue) > 0) {
             $ifdName = array_shift($queue);
@@ -172,12 +175,19 @@ class IO_TIFF {
                         if ($offset == 0) {
                             $names []= null;
                         } else if (isset($ifdNameByOffset[$offset])) {
-                            $names []= $ifdNameByOffset[$offset];
-                            $queue []= $ifdNameByOffset[$offset];
+                            if (! isset($this->IFDRemoveList[$ifdNameByOffset[$offset]])) {
+                                $names []= $ifdNameByOffset[$offset];
+                                $queue []= $ifdNameByOffset[$offset];
+                            }
                         } else {
                             throw new Exception("build: $tagHex in IFD:$ifdName points to an IFD at offset $offset that was not parsed");
                         }
                     }
+                    if (count($names) === 0) { // all pointed IFDs are removed
+                        unset($tagTable[$tagNo]);
+                        continue;
+                    }
+                    $tag->count = count($names);
                     $refs[$ifdName][$tagNo] = ['ifd', $names];
                 } else if (isset($dataTagTable[$tagNo])) {
                     $countTagNo = $dataTagTable[$tagNo];

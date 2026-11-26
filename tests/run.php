@@ -140,5 +140,14 @@ foreach (['Exif APP1 only' => "\xff\xd8".$exifSeg."\xff\xd9",
     }
 }
 
+// T7: a sub-IFD pointer back to an ancestor IFD must not recurse forever
+$err = null;
+try {
+    parseTIFF(tiff(false, [[0x8769, 4, 1, pack('V', 8)]])); // Exif IFD -> IFD0
+} catch (Exception $e) {
+    $err = $e->getMessage();
+}
+check('IFD loop', 'IFD loop: Exif at offset 8', $err);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

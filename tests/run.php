@@ -113,5 +113,13 @@ check('hexdump inline-only IFD no useless space', false, strpos($out, "(useless 
 check('hexdump inline-only IFD bytes', 1,
       preg_match('/^0x00000000 +01 00 12 01 03 00 01 00 *\n0x00000010  00 00 01 00 00 00 00 00  00 00 +\n/m', $out));
 
+// T5: Exif input ("Exif\0\0" + TIFF) keeps only the TIFF part in tiffData
+$data = tiff(true, [[0x0112, 3, 1, "\0\1"]]);
+$tiff = new IO_TIFF();
+$tiff->parse("Exif\0\0".$data);
+check('Exif input tiffData', bin2hex($data), bin2hex($tiff->tiffData));
+check('Exif input no dynamic property', ['tiffData', 'byteOrder', 'tiffVersion', 'IFDs', 'IFDRemoveList'],
+      array_keys(get_object_vars($tiff)));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -23,7 +23,7 @@ class IO_TIFF {
         if ($head2 === "II" || $head2 === "MM") { // TIFF format
             $bit->input($tiffData);
         } else if ($head6 === "Exif\0\0") { // Exif format
-            $this->$tiffData = $tiffData = substr($tiffData, 6);
+            $this->tiffData = $tiffData = substr($tiffData, 6);
             $bit->input($tiffData);
         } else if ($head2 === "\xff\xd8") { // JPEG format
             $jpegBit = new IO_Bit();

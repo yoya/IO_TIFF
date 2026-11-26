@@ -1,0 +1,82 @@
+<?php
+/*
+ * regression tests (no dependency)
+ * usage: php tests/run.php
+ *   IO_Bit is loaded from vendor/ (composer install) or include_path.
+ */
+
+$root = dirname(dirname(__FILE__));
+if (is_readable($root.'/vendor/autoload.php')) {
+    require_once $root.'/vendor/autoload.php';
+}
+set_include_path($root.PATH_SEPARATOR.get_include_path());
+require_once 'IO/TIFF.php';
+
+$failed = 0;
+$passed = 0;
+
+function check($name, $expect, $actual) {
+    global $failed, $passed;
+    if ($expect === $actual) {
+        $passed++;
+        return;
+    }
+    $failed++;
+    echo "FAIL: $name".PHP_EOL;
+    echo "  expect: ".var_export($expect, true).PHP_EOL;
+    echo "  actual: ".var_export($actual, true).PHP_EOL;
+}
+
+// TIFF with one IFD at $ifdOffset (a gap of 'G' before it)
+// $entries: [[tag, type, count, raw value bytes (in the byte order)], ...]
+function tiff($bigEndian, $entries, $ifdOffset = 8) {
+    $s = function ($v) use ($bigEndian) { return pack($bigEndian ? 'n' : 'v', $v); };
+    $l = function ($v) use ($bigEndian) { return pack($bigEndian ? 'N' : 'V', $v); };
+    $head = ($bigEndian ? "MM" : "II").$s(0x2a).$l($ifdOffset).str_repeat("G", $ifdOffset - 8);
+    $extOffset = $ifdOffset + 2 + 12 * count($entries) + 4;
+    $ext = '';
+    $ifd = $s(count($entries));
+    foreach ($entries as $entry) {
+        list($tag, $type, $count, $value) = $entry;
+        $ifd .= $s($tag).$s($type).$l($count);
+        if (strlen($value) <= 4) {
+            $ifd .= str_pad($value, 4, "\0");
+        } else {
+            $ifd .= $l($extOffset + strlen($ext));
+            $ext .= $value;
+        }
+    }
+    $ifd .= $l(0);
+    return $head.$ifd.$ext;
+}
+
+function parseTIFF($data) {
+    $tiff = new IO_TIFF();
+    $tiff->parse($data);
+    return $tiff;
+}
+
+function tagData($tiff, $tagNo) {
+    return $tiff->IFDs['0th']->tagTable[$tagNo]->data;
+}
+
+// T1: tag values must be decoded in the TIFF byte order (FLOAT/DOUBLE too)
+$floatLE = pack('g', 1.5);
+$doubleLE = pack('e', -2.25);
+$tiff = parseTIFF(tiff(true, [[0x0100, 4, 1, pack('N', 640)],
+                              [0x011A, 5, 1, pack('NN', 72, 1)],
+                              [0xC000, 11, 1, strrev($floatLE)],
+                              [0xC001, 12, 1, strrev($doubleLE)]]));
+check('MM LONG', [640], tagData($tiff, 0x0100));
+check('MM RATIONAL', [[72, 1]], tagData($tiff, 0x011A));
+check('MM FLOAT', [1.5], tagData($tiff, 0xC000));
+check('MM DOUBLE', [-2.25], tagData($tiff, 0xC001));
+$tiff = parseTIFF(tiff(false, [[0x0100, 4, 1, pack('V', 640)],
+                               [0xC000, 11, 1, $floatLE],
+                               [0xC001, 12, 1, $doubleLE]]));
+check('II LONG', [640], tagData($tiff, 0x0100));
+check('II FLOAT', [1.5], tagData($tiff, 0xC000));
+check('II DOUBLE', [-2.25], tagData($tiff, 0xC001));
+
+echo "passed: $passed, failed: $failed".PHP_EOL;
+exit($failed ? 1 : 0);

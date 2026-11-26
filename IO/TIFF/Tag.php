@@ -143,6 +143,7 @@ class IO_TIFF_Tag {
              0x013B => 'Artist',
              0x013E => 'WhitePoint',
              0x013F => 'PrimaryChromaticities',
+             0x014A => 'SubIFDs',
              0x0201 => 'JPEGInterchangeFormat',
              0x0202 => 'JPEGInterchangeFormatLength',
              0x0211 => 'YCbCrCoefficients',

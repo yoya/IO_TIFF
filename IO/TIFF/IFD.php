@@ -92,6 +92,15 @@ class IO_TIFF_IFD {
                 }
             }
         }
+        if (isset($tagTable[0x014A]) && is_array($tagTable[0x014A]->data) &&
+            in_array($tagTable[0x014A]->type, [4, 13], true)) { // SubIFDs (DNG)
+            foreach ($tagTable[0x014A]->data as $i => $subOffset) {
+                if ($subOffset > 0) {
+                    $subName = ($this->ifdName === "0th") ? "SubIFD$i" : "{$this->ifdName}.SubIFD$i";
+                    $ifdList += IO_TIFF_IFD::Factory($bit, $subOffset, $subName, $parentOffsets);
+                }
+            }
+        }
         $bit->setByteOffset($nextOffset); // offset restore
         $this->baseSize = $nextOffset - $baseOffset;
         $this->tagTable = $tagTable;

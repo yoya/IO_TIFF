@@ -201,6 +201,26 @@ foreach ([true, false] as $bigEndian) {
            substr_count($out, "0xC007: Type:IFD Count:1 Data: [0]1234\n")]);
 }
 
+// SubIFDs (0x014A) are followed, as LONG or IFD type, inline or not
+foreach ([[4, 1], [13, 2]] as $typeCount) {
+    list($type, $count) = $typeCount;
+    $data = tiff(false, [[0x0100, 4, 1, pack('V', 1)],
+                         [0x014A, $type, $count, ($count === 1) ? pack('V', 0) : pack('VV', 0, 0)]]);
+    $subOffset = strlen($data);
+    $data .= pack('v', 1).pack('vvVV', 0x0100, 4, 1, 2).pack('V', 0);
+    $value = ($count === 1) ? pack('V', $subOffset) : pack('VV', $subOffset, $subOffset + 18);
+    $data .= pack('v', 1).pack('vvVV', 0x0100, 4, 1, 3).pack('V', 0);
+    if ($count === 1) {
+        $data = substr_replace($data, $value, 8 + 2 + 12 + 8, 4);
+    } else {
+        $data = substr_replace($data, $value, 8 + 2 + 12 * 2 + 4, 8);
+    }
+    $tiff = parseTIFF($data);
+    $names = ($count === 1) ? ['0th', 'SubIFD0'] : ['0th', 'SubIFD0', 'SubIFD1'];
+    check("SubIFDs type $type count $count", $names, array_keys($tiff->IFDs));
+    check("SubIFDs type $type count $count value", [2], $tiff->IFDs['SubIFD0']->tagTable[0x0100]->data);
+}
+
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');
 $code = 'set_include_path("/nonexistent"); require_once '.var_export($bitFile, true).';'

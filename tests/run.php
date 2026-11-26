@@ -156,5 +156,15 @@ check('dump RATIONAL 0/0 no error', null, $err);
 check('dump RATIONAL 0/0', 1, substr_count($out, " Data: [0]0/0\n"));
 check('dump RATIONAL 72/1', 1, substr_count($out, " Data: [0]72/1=72\n"));
 
+// T9: parse() must not raise a deprecation ("self" in callables)
+$deprecated = [];
+set_error_handler(function ($errno, $errstr) use (&$deprecated) {
+    $deprecated []= $errstr;
+    return true;
+}, E_DEPRECATED);
+parseTIFF(tiff(true, [[0x0112, 3, 1, pack('n', 1)]]));
+restore_error_handler();
+check('parse without deprecation', [], $deprecated);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

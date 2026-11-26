@@ -221,6 +221,204 @@ foreach ([[4, 1], [13, 2]] as $typeCount) {
     check("SubIFDs type $type count $count value", [2], $tiff->IFDs['SubIFD0']->tagTable[0x0100]->data);
 }
 
+// build(): TIFF laid out like libtiff (values and image data before each IFD, gaps)
+// $ifds: [name => [[tag, type, count, raw value | ['ifd', name] | ['data', bytes]], ...]]
+// '0th' is first, '1th' is linked from 0th
+function layoutTIFF($bigEndian, $ifds) {
+    $s = function ($v) use ($bigEndian) { return pack($bigEndian ? 'n' : 'v', $v); };
+    $l = function ($v) use ($bigEndian) { return pack($bigEndian ? 'N' : 'V', $v); };
+    $out = ($bigEndian ? "MM" : "II").$s(0x2a)."\0\0\0\0";
+    $patches = [[4, '0th']];
+    $ifdOffsets = [];
+    foreach ($ifds as $name => $entries) {
+        $valueOffsets = [];
+        foreach ($entries as $k => $entry) {
+            $value = $entry[3];
+            $bytes = is_array($value) ? (($value[0] === 'data') ? $value[1] : '') : $value;
+            if (strlen($bytes) > 4 || (is_array($value) && $value[0] === 'data')) {
+                $out .= "GG";
+                $valueOffsets[$k] = strlen($out);
+                $out .= $bytes.((strlen($bytes) % 2) ? "G" : "");
+            }
+        }
+        $ifdOffsets[$name] = strlen($out);
+        $out .= $s(count($entries));
+        foreach ($entries as $k => $entry) {
+            list($tag, $type, $count, $value) = $entry;
+            $out .= $s($tag).$s($type).$l($count);
+            if (is_array($value) && ($value[0] === 'ifd')) {
+                $patches []= [strlen($out), $value[1]];
+                $out .= "\0\0\0\0";
+            } else if (isset($valueOffsets[$k])) {
+                $out .= $l($valueOffsets[$k]);
+            } else {
+                $out .= str_pad($value, 4, "\0");
+            }
+        }
+        if (($name === '0th') && isset($ifds['1th'])) {
+            $patches []= [strlen($out), '1th'];
+        }
+        $out .= "\0\0\0\0GGGG";
+    }
+    foreach ($patches as $patch) {
+        $out = substr_replace($out, $l($ifdOffsets[$patch[1]]), $patch[0], 4);
+    }
+    return $out;
+}
+
+// tag values, without the offsets that build() renumbers
+function tagValues($tiff) {
+    $values = [];
+    foreach ($tiff->IFDs as $name => $ifd) {
+        foreach ($ifd->tagTable as $tagNo => $tag) {
+            if (in_array($tagNo, [0x0111, 0x0144, 0x0201, 0x014A, 0xC6F5, 0x8769, 0x8825, 0xA005], true)) {
+                $values[$name][$tagNo] = 'offset';
+            } else {
+                $values[$name][$tagNo] = [$tag->type, $tag->count, $tag->data];
+            }
+        }
+    }
+    return $values;
+}
+
+// image data referred to by offset / byte count tags
+function imageData($tiff) {
+    $list = [];
+    foreach ($tiff->IFDs as $name => $ifd) {
+        foreach ([0x0111 => 0x0117, 0x0144 => 0x0145, 0x0201 => 0x0202] as $offsetTag => $countTag) {
+            if (isset($ifd->tagTable[$offsetTag])) {
+                foreach ($ifd->tagTable[$offsetTag]->data as $i => $offset) {
+                    $list[$name][$offsetTag][] = md5(substr($tiff->tiffData, $offset, $ifd->tagTable[$countTag]->data[$i]));
+                }
+            }
+        }
+    }
+    return $list;
+}
+
+function dumpWithoutOffsets($tiff) {
+    list($out, $err) = dumpTIFF($tiff, ['name' => true]);
+    $out = preg_replace('/(BaseOffset|ExtendOffset|ExtendSize|Offset):\d*/', '$1:*', $out);
+    return preg_replace('/^(\s+0x(0111|0144|0201|014A|C6F5)\(.*Data:).*$/m', '$1 *', $out);
+}
+
+function buildError($tiff) {
+    try {
+        $tiff->build();
+    } catch (Exception $e) {
+        return $e->getMessage();
+    }
+    return null;
+}
+
+foreach ([true, false] as $bigEndian) {
+    $bo = $bigEndian ? 'MM' : 'II';
+    $s = $bigEndian ? 'n' : 'v';
+    $l = $bigEndian ? 'N' : 'V';
+    $f = $bigEndian ? 'G' : 'g';
+    $strip = str_repeat("\x01\x02\x03", 7);
+    $thumb = "\xff\xd8thumbnail\xff\xd9";
+    $data = layoutTIFF($bigEndian, [
+        '0th' => [[0x0100, 3, 1, pack($s, 7)],
+                  [0x010F, 2, 6, "Maker\0"],
+                  [0x0111, 4, 1, ['data', $strip]],
+                  [0x0117, 4, 1, pack($l, strlen($strip))],
+                  [0x011A, 5, 1, pack($l.$l, 72, 1)],
+                  [0x014A, 4, 1, ['ifd', 'SubIFD0']],
+                  [0x8769, 4, 1, ['ifd', 'Exif']],
+                  [0x8825, 4, 1, ['ifd', 'GPSInfo']],
+                  [0xC000, 6, 3, "\x80\x01\xff"],
+                  [0xC001, 8, 3, pack($s.$s.$s, 0x8000, 1, 0xffff)],
+                  [0xC002, 11, 2, pack($f.$f, 1.5, -0.25)],
+                  [0xC003, 12, 1, pack($bigEndian ? 'E' : 'e', 3.0e-5)],
+                  [0xC004, 10, 2, pack($l.$l.$l.$l, 0xffffffff, 2, 5, 3)]],
+        'SubIFD0' => [[0x0100, 4, 1, pack($l, 3)],
+                      [0x0111, 3, 1, ['data', "subimage"]],
+                      [0x0117, 3, 1, pack($s, 8)]],
+        'Exif' => [[0x9000, 7, 4, "0230"],
+                   [0x927C, 7, 9, "MakerNote"],
+                   [0xA005, 4, 1, ['ifd', 'Interoperability']]],
+        'Interoperability' => [[0x0001, 2, 4, "R98\0"]],
+        'GPSInfo' => [[0x0002, 5, 3, pack($l.$l.$l.$l.$l.$l, 35, 1, 40, 1, 0, 1)]],
+        '1th' => [[0x0103, 3, 1, pack($s, 6)],
+                  [0x0201, 4, 1, ['data', $thumb]],
+                  [0x0202, 4, 1, pack($l, strlen($thumb))]],
+        ]);
+    $tiff = parseTIFF($data);
+    check("$bo build input IFDs", ['0th', 'SubIFD0', 'Exif', 'Interoperability', 'GPSInfo', '1th'], array_keys($tiff->IFDs));
+    $out = $tiff->build();
+    $tiff2 = parseTIFF($out);
+    check("$bo build header", ($bigEndian ? "MM" : "II").pack($s, 0x2a).pack($l, 8), substr($out, 0, 8));
+    check("$bo build IFDs", array_keys($tiff->IFDs), array_keys($tiff2->IFDs));
+    check("$bo build tag values", tagValues($tiff), tagValues($tiff2));
+    check("$bo build image data", imageData($tiff), imageData($tiff2));
+    check("$bo build image data bytes", $thumb, substr($out, $tiff2->IFDs['1th']->tagTable[0x0201]->data[0], strlen($thumb)));
+    check("$bo build dump", dumpWithoutOffsets($tiff), dumpWithoutOffsets($tiff2));
+    check("$bo build again identical", bin2hex($out), bin2hex($tiff2->build()));
+    check("$bo build smaller (no gaps)", true, strlen($out) < strlen($data));
+    $aligned = true;
+    foreach ($tiff2->IFDs as $ifd) {
+        $aligned = $aligned && ($ifd->baseOffset % 2 === 0);
+        foreach ($ifd->tagTable as $tag) {
+            $aligned = $aligned && ($tag->offset === null || $tag->offset % 2 === 0);
+        }
+    }
+    check("$bo build word aligned", true, $aligned);
+    // changed values are written
+    $tiff->IFDs['0th']->tagTable[0x010F]->data = "Another Maker\0";
+    $tiff->IFDs['GPSInfo']->tagTable[0x0002]->data[1] = [41, 1];
+    $tiff3 = parseTIFF($tiff->build());
+    check("$bo build changed ASCII", [14, "Another Maker\0"],
+          [$tiff3->IFDs['0th']->tagTable[0x010F]->count, $tiff3->IFDs['0th']->tagTable[0x010F]->data]);
+    check("$bo build changed RATIONAL", [[35, 1], [41, 1], [0, 1]], $tiff3->IFDs['GPSInfo']->tagTable[0x0002]->data);
+    check("$bo build changed, rest kept", tagValues($tiff2)['Exif'], tagValues($tiff3)['Exif']);
+}
+
+// build(): tracked sample files
+foreach (glob(dirname(__FILE__).'/../test/*') as $file) {
+    $tiff = new IO_TIFF();
+    $tiff->parse(file_get_contents($file));
+    $out = $tiff->build();
+    $tiff2 = parseTIFF($out);
+    $name = basename($file);
+    check("$name build tag values", tagValues($tiff), tagValues($tiff2));
+    check("$name build image data", imageData($tiff), imageData($tiff2));
+    check("$name build dump", dumpWithoutOffsets($tiff), dumpWithoutOffsets($tiff2));
+    check("$name build again identical", md5($out), md5($tiff2->build()));
+}
+
+// build(): DNG camera profile (ExtraCameraProfiles) is copied as a whole
+$tiff = parseTIFF(file_get_contents(dirname(__FILE__).'/../test/APC_0025.dng'));
+$tiff2 = parseTIFF($tiff->build());
+check("DNG ExtraCameraProfiles", md5(substr($tiff->tiffData, $tiff->IFDs['0th']->tagTable[0xC6F5]->data[0], 240)),
+      md5(substr($tiff2->tiffData, $tiff2->IFDs['0th']->tagTable[0xC6F5]->data[0], 240)));
+
+// build(): SHORT StripOffsets that no longer fit become LONG
+// (three strips sharing the same 40000 bytes; the copies end beyond 65535)
+$data = layoutTIFF(false, ['0th' => [[0x0111, 3, 3, pack('vvv', 0, 0, 0)],
+                                     [0x0117, 4, 3, pack('VVV', 40000, 40000, 40000)]]]);
+$valueOffset = parseTIFF($data)->IFDs['0th']->tagTable[0x0111]->offset;
+$data = substr_replace($data, pack('vvv', strlen($data), strlen($data), strlen($data)), $valueOffset, 6);
+$data .= str_repeat("S", 40000);
+$tiff = parseTIFF($data);
+$tiff2 = parseTIFF($tiff->build());
+check("build SHORT offsets to LONG", [4, 3], [$tiff2->IFDs['0th']->tagTable[0x0111]->type, $tiff2->IFDs['0th']->tagTable[0x0111]->count]);
+check("build SHORT offsets to LONG data", imageData($tiff), imageData($tiff2));
+
+// build(): data that can not be carried over is an error
+check("build FreeOffsets", "build: 0x0120(FreeOffsets) in IFD:0th is not supported",
+      buildError(parseTIFF(tiff(false, [[0x0120, 4, 1, pack('V', 8)], [0x0121, 4, 1, pack('V', 4)]]))));
+check("build StripOffsets without StripByteCounts", "build: 0x0111 in IFD:0th needs 0x0117 with the same count",
+      buildError(parseTIFF(tiff(false, [[0x0111, 4, 1, pack('V', 8)]]))));
+check("build IFD type not parsed", "build: 0xC000 in IFD:0th points to an IFD at offset 100 that was not parsed",
+      buildError(parseTIFF(tiff(false, [[0xC000, 13, 1, pack('V', 100)]]))));
+check("build image data out of range", "build: 0x0111 in IFD:0th refers beyond the end of data (offset:8 length:1000)",
+      buildError(parseTIFF(tiff(false, [[0x0111, 4, 1, pack('V', 8)], [0x0117, 4, 1, pack('V', 1000)]]))));
+$data = layoutTIFF(false, ['0th' => [[0x0100, 4, 1, pack('V', 1)]], '1th' => [[0x0100, 4, 1, pack('V', 2)]]]);
+$data .= pack('v', 0).pack('V', 0);
+$data = substr_replace($data, pack('V', strlen($data) - 6), strpos($data, pack('vvVV', 0x0100, 4, 1, 2)) + 12, 4);
+check("build IFD chain after 1th", "build: IFD:1th is followed by another IFD (not supported)", buildError(parseTIFF($data)));
+
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');
 $code = 'set_include_path("/nonexistent"); require_once '.var_export($bitFile, true).';'

@@ -140,7 +140,7 @@ class IO_TIFF {
                 $baseOffset = $offsetTable->baseOffset;
                 if ($nextOffset < $baseOffset) {
                     echo "(useless scape)".PHP_EOL;
-                    $bitin->hexdump($nextOffset);
+                    $bitin->hexdump($nextOffset, $baseOffset - $nextOffset);
                 }
                 $nextOffset = $offsetTable->extendOffset + $offsetTable->extendSize;
                 $byteLength = $nextOffset - $offsetTable->baseOffset;

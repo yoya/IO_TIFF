@@ -88,5 +88,22 @@ $tiff = parseTIFF(tiff(false, [[0x0112, 3, 1, pack('v', 0x0102)],
 check('II SHORT', [0x0102], tagData($tiff, 0x0112));
 check('II SHORT x3', [8, 8, 8], tagData($tiff, 0x0102));
 
+function dumpTIFF($tiff, $opts) {
+    ob_start();
+    try {
+        $tiff->dump($opts);
+        $err = null;
+    } catch (Throwable $e) {
+        $err = get_class($e).': '.$e->getMessage();
+    }
+    return [ob_get_clean(), $err];
+}
+
+// T3: hexdump with a gap before the IFD
+list($out, $err) = dumpTIFF(parseTIFF(tiff(false, [[0x010F, 2, 6, "Apple\0"]], 16)),
+                            ['hexdump' => true]);
+check('hexdump gap no error', null, $err);
+check('hexdump gap bytes', 1, preg_match('/^\(useless scape\)\n.*\n0x00000000 +47 47 47 47 47 47 47 47 /m', $out));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -149,5 +149,12 @@ try {
 }
 check('IFD loop', 'IFD loop: Exif at offset 8', $err);
 
+// T8: dump of a RATIONAL with denominator 0 must not throw
+list($out, $err) = dumpTIFF(parseTIFF(tiff(true, [[0x9204, 10, 1, pack('NN', 0, 0)],
+                                                  [0x011A, 5, 1, pack('NN', 72, 1)]])), []);
+check('dump RATIONAL 0/0 no error', null, $err);
+check('dump RATIONAL 0/0', 1, substr_count($out, " Data: [0]0/0\n"));
+check('dump RATIONAL 72/1', 1, substr_count($out, " Data: [0]72/1=72\n"));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

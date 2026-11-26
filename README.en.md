@@ -18,8 +18,6 @@ MIT License
 % composer require yoya/io_tiff
 ```
 
-It has not been released or registered on Packagist yet. Until then, use it from a git clone.
-
 The `require_once` calls inside the library are resolved through include_path, so put the IO_TIFF and IO_Bit directories on include_path (see the examples below).
 
 # Usage

@@ -70,13 +70,16 @@ class IO_TIFF {
         }
         $this->tiffVersion = $tiffVersion;
         $this->IFDs = array();
-        $IFD0thOffset = $bit->getLONG();
-        $ifdTable = IO_TIFF_IFD::Factory($bit, $IFD0thOffset, "0th");
-        $this->IFDs += $ifdTable;
-        $IFD1thOffset = $bit->getLONG();
-        if ($IFD1thOffset > 0) {
-            $ifdTable = IO_TIFF_IFD::Factory($bit, $IFD1thOffset, "1th");
+        // IFD chain: 0th, 1th, 2th, ... (multi-page TIFF)
+        // stops at a next offset of 0, outside the data, or back to the chain
+        $ifdOffset = $bit->getLONG();
+        $chainOffsets = [];
+        for ($i = 0 ; ($i === 0) || ((0 < $ifdOffset) && ($ifdOffset + 2 <= strlen($tiffData)) &&
+                                     (! isset($chainOffsets[$ifdOffset]))) ; $i++) {
+            $chainOffsets[$ifdOffset] = true;
+            $ifdTable = IO_TIFF_IFD::Factory($bit, $ifdOffset, "{$i}th");
             $this->IFDs += $ifdTable;
+            $ifdOffset = $bit->getLONG();
         }
         IO_TIFF_IFD::sortIFDsByBaseOffset($this->IFDs);
     }
@@ -122,7 +125,23 @@ class IO_TIFF {
          */
         $tagTables = [];  // ifdName => [tagNo => tag (copy)]
         $refs = [];  // ifdName => [tagNo => ['ifd', [ifdName or null, ...]] or ['data', [bytes, ...]]]
+        // IFD chain (0th, 1th, 2th, ...)
+        $chainNames = [];
         foreach ($this->IFDs as $ifdName => $ifd) {
+            if (preg_match('/^(\d+)th$/', $ifdName, $m)) {
+                $chainNames[(int) $m[1]] = $ifdName;
+            }
+        }
+        ksort($chainNames);
+        $chainNames = array_values($chainNames);
+        // the IFDs that are reachable from the chain
+        $queue = $chainNames;
+        while (count($queue) > 0) {
+            $ifdName = array_shift($queue);
+            if (isset($tagTables[$ifdName])) {
+                continue;
+            }
+            $ifd = $this->IFDs[$ifdName];
             $tagTable = [];
             $refs[$ifdName] = [];
             foreach ($ifd->tagTable as $tagNo => $tag) {
@@ -154,6 +173,7 @@ class IO_TIFF {
                             $names []= null;
                         } else if (isset($ifdNameByOffset[$offset])) {
                             $names []= $ifdNameByOffset[$offset];
+                            $queue []= $ifdNameByOffset[$offset];
                         } else {
                             throw new Exception("build: $tagHex in IFD:$ifdName points to an IFD at offset $offset that was not parsed");
                         }
@@ -205,7 +225,7 @@ class IO_TIFF {
                     throw new Exception("build: $tagHex({$unsupportedTagTable[$tagNo]}) in IFD:$ifdName is not supported");
                 }
             }
-            if (! in_array($ifdName, array_merge(["0th"], array_values($IFDNameTable)), true)) {
+            if (! in_array($ifdName, array_merge($chainNames, array_values($IFDNameTable)), true)) {
                 $src->setByteOffset($ifd->baseOffset + $ifd->baseSize);
                 if ($src->getLONG() !== 0) {
                     throw new Exception("build: IFD:$ifdName is followed by another IFD (not supported)");
@@ -213,6 +233,13 @@ class IO_TIFF {
             }
             $tagTables[$ifdName] = $tagTable;
         }
+        $orderedTagTables = []; // in the parsed order
+        foreach ($this->IFDs as $ifdName => $ifd) {
+            if (isset($tagTables[$ifdName])) {
+                $orderedTagTables[$ifdName] = $tagTables[$ifdName];
+            }
+        }
+        $tagTables = $orderedTagTables;
         /*
          * layout (again when a SHORT offset tag needs LONG)
          */
@@ -303,7 +330,12 @@ class IO_TIFF {
                     }
                 }
             }
-            $bit->putLONG((($ifdName === "0th") && isset($ifdOffsets["1th"])) ? $ifdOffsets["1th"] : 0);
+            $chainIndex = array_search($ifdName, $chainNames, true);
+            if (($chainIndex !== false) && isset($chainNames[$chainIndex + 1])) {
+                $bit->putLONG($ifdOffsets[$chainNames[$chainIndex + 1]]);
+            } else {
+                $bit->putLONG(0);
+            }
             foreach ($values as $tagNo => $data) {
                 $bit->alignNBytes(2);
                 if ($bit->getByteOffset() !== $valueOffsets[$ifdName][$tagNo]) {

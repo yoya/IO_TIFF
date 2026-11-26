@@ -223,7 +223,7 @@ foreach ([[4, 1], [13, 2]] as $typeCount) {
 
 // build(): TIFF laid out like libtiff (values and image data before each IFD, gaps)
 // $ifds: [name => [[tag, type, count, raw value | ['ifd', name] | ['data', bytes]], ...]]
-// '0th' is first, '1th' is linked from 0th
+// '0th' is first, and 0th, 1th, 2th, ... are linked in this order
 function layoutTIFF($bigEndian, $ifds) {
     $s = function ($v) use ($bigEndian) { return pack($bigEndian ? 'n' : 'v', $v); };
     $l = function ($v) use ($bigEndian) { return pack($bigEndian ? 'N' : 'V', $v); };
@@ -234,7 +234,8 @@ function layoutTIFF($bigEndian, $ifds) {
         $valueOffsets = [];
         foreach ($entries as $k => $entry) {
             $value = $entry[3];
-            $bytes = is_array($value) ? (($value[0] === 'data') ? $value[1] : '') : $value;
+            $bytes = is_array($value) ? (($value[0] === 'data') ? $value[1] :
+                                         (($value[0] === 'ifds') ? str_repeat("\0", 4 * count($value[1])) : '')) : $value;
             if (strlen($bytes) > 4 || (is_array($value) && $value[0] === 'data')) {
                 $out .= "GG";
                 $valueOffsets[$k] = strlen($out);
@@ -249,14 +250,19 @@ function layoutTIFF($bigEndian, $ifds) {
             if (is_array($value) && ($value[0] === 'ifd')) {
                 $patches []= [strlen($out), $value[1]];
                 $out .= "\0\0\0\0";
+            } else if (is_array($value) && ($value[0] === 'ifds')) { // 2 or more, out-of-line
+                foreach ($value[1] as $i => $ifdName) {
+                    $patches []= [$valueOffsets[$k] + 4 * $i, $ifdName];
+                }
+                $out .= $l($valueOffsets[$k]);
             } else if (isset($valueOffsets[$k])) {
                 $out .= $l($valueOffsets[$k]);
             } else {
                 $out .= str_pad($value, 4, "\0");
             }
         }
-        if (($name === '0th') && isset($ifds['1th'])) {
-            $patches []= [strlen($out), '1th'];
+        if (preg_match('/^(\d+)th$/', $name, $m) && isset($ifds[($m[1] + 1).'th'])) {
+            $patches []= [strlen($out), ($m[1] + 1).'th'];
         }
         $out .= "\0\0\0\0GGGG";
     }
@@ -414,10 +420,38 @@ check("build IFD type not parsed", "build: 0xC000 in IFD:0th points to an IFD at
       buildError(parseTIFF(tiff(false, [[0xC000, 13, 1, pack('V', 100)]]))));
 check("build image data out of range", "build: 0x0111 in IFD:0th refers beyond the end of data (offset:8 length:1000)",
       buildError(parseTIFF(tiff(false, [[0x0111, 4, 1, pack('V', 8)], [0x0117, 4, 1, pack('V', 1000)]]))));
-$data = layoutTIFF(false, ['0th' => [[0x0100, 4, 1, pack('V', 1)]], '1th' => [[0x0100, 4, 1, pack('V', 2)]]]);
+$data = layoutTIFF(false, ['0th' => [[0x014A, 4, 1, ['ifd', 'SubIFD0']]], 'SubIFD0' => [[0x0100, 4, 1, pack('V', 2)]]]);
 $data .= pack('v', 0).pack('V', 0);
 $data = substr_replace($data, pack('V', strlen($data) - 6), strpos($data, pack('vvVV', 0x0100, 4, 1, 2)) + 12, 4);
-check("build IFD chain after 1th", "build: IFD:1th is followed by another IFD (not supported)", buildError(parseTIFF($data)));
+check("build SubIFD chain", "build: IFD:SubIFD0 is followed by another IFD (not supported)", buildError(parseTIFF($data)));
+
+// multi-page TIFF (IFD chain 0th, 1th, 2th) with SubIFDs of each page
+function page($bigEndian, $n) {
+    $strip = str_repeat(chr(0x30 + $n % 10), 10 + $n);
+    return [[0x0100, 3, 1, pack($bigEndian ? 'n' : 'v', $n)],
+            [0x0111, 4, 1, ['data', $strip]],
+            [0x0117, 4, 1, pack($bigEndian ? 'N' : 'V', strlen($strip))]];
+}
+foreach ([true, false] as $bigEndian) {
+    $bo = $bigEndian ? 'MM' : 'II';
+    $data = layoutTIFF($bigEndian, [
+        '0th' => array_merge(page($bigEndian, 0), [[0x014A, 4, 1, ['ifd', 'SubIFD0']]]),
+        'SubIFD0' => page($bigEndian, 10),
+        '1th' => array_merge(page($bigEndian, 1), [[0x014A, 4, 2, ['ifds', ['1th.SubIFD0', '1th.SubIFD1']]]]),
+        '1th.SubIFD0' => page($bigEndian, 11),
+        '1th.SubIFD1' => page($bigEndian, 12),
+        '2th' => array_merge(page($bigEndian, 2), [[0x014A, 4, 1, ['ifd', '2th.SubIFD0']]]),
+        '2th.SubIFD0' => page($bigEndian, 13)]);
+    $tiff = parseTIFF($data);
+    $names = ['0th', 'SubIFD0', '1th', '1th.SubIFD0', '1th.SubIFD1', '2th', '2th.SubIFD0'];
+    check("$bo 3 pages IFDs", $names, array_keys($tiff->IFDs));
+    $out = $tiff->build();
+    $tiff2 = parseTIFF($out);
+    check("$bo 3 pages build IFDs", $names, array_keys($tiff2->IFDs));
+    check("$bo 3 pages build tag values", tagValues($tiff), tagValues($tiff2));
+    check("$bo 3 pages build image data", imageData($tiff), imageData($tiff2));
+    check("$bo 3 pages build again identical", bin2hex($out), bin2hex($tiff2->build()));
+}
 
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');

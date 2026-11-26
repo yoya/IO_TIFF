@@ -33,19 +33,21 @@ class IO_TIFF {
             while ($jpegBit->getUI8() == 0xff) { // chunk marker
                 $marker2 = $jpegBit->getUI8();
                 $len = $jpegBit->getUI16BE();
+                list($segOffset, $dummy) = $jpegBit->getOffset();
                 if ($marker2 === 0xe1) { // APP1
                     if ($jpegBit->getData(6) === "Exif\0\0") {
                         $found = true;
                         break;
                     }
                 }
-                $jpegBit->incrementOffset($len - 2, 0);
+                $jpegBit->setOffset($segOffset + $len - 2, 0);
             }
             list($offset, $dummy) = $jpegBit->getOffset();
             if ($found === false) {
                 throw new Exception("Wrong JPEG format. offset: $offset");
             }
-            $bit->input(substr($tiffData, $offset, $len - 2));
+            $this->tiffData = $tiffData = substr($tiffData, $offset, $len - 2 - 6);
+            $bit->input($tiffData);
         } else {
             throw new Exception("Unknown head 6 byte: $head6");
             return false;

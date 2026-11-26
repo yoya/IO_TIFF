@@ -121,5 +121,24 @@ check('Exif input tiffData', bin2hex($data), bin2hex($tiff->tiffData));
 check('Exif input no dynamic property', ['tiffData', 'byteOrder', 'tiffVersion', 'IFDs', 'IFDRemoveList'],
       array_keys(get_object_vars($tiff)));
 
+// T6: JPEG input, Exif APP1 after another APP1 (XMP)
+function seg($marker, $data) {
+    return "\xff".chr($marker).pack('n', strlen($data) + 2).$data;
+}
+$data = tiff(true, [[0x0112, 3, 1, "\0\1"]]);
+$exifSeg = seg(0xE1, "Exif\0\0".$data);
+$xmpSeg = seg(0xE1, "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>");
+foreach (['Exif APP1 only' => "\xff\xd8".$exifSeg."\xff\xd9",
+          'XMP APP1 before Exif APP1' => "\xff\xd8".$xmpSeg.$exifSeg."\xff\xd9"] as $label => $jpeg) {
+    $tiff = new IO_TIFF();
+    try {
+        $tiff->parse($jpeg);
+        check("JPEG input: $label", [1], tagData($tiff, 0x0112));
+        check("JPEG input tiffData: $label", bin2hex($data), bin2hex($tiff->tiffData));
+    } catch (Exception $e) {
+        check("JPEG input: $label", null, $e->getMessage());
+    }
+}
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

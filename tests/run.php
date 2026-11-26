@@ -78,5 +78,15 @@ check('II LONG', [640], tagData($tiff, 0x0100));
 check('II FLOAT', [1.5], tagData($tiff, 0xC000));
 check('II DOUBLE', [-2.25], tagData($tiff, 0xC001));
 
+// T2: SHORT values are 16-bit
+$tiff = parseTIFF(tiff(true, [[0x0112, 3, 1, pack('n', 0x0102)],
+                              [0x0102, 3, 3, pack('nnn', 8, 8, 8)]]));
+check('MM SHORT', [0x0102], tagData($tiff, 0x0112));
+check('MM SHORT x3', [8, 8, 8], tagData($tiff, 0x0102));
+$tiff = parseTIFF(tiff(false, [[0x0112, 3, 1, pack('v', 0x0102)],
+                               [0x0102, 3, 3, pack('vvv', 8, 8, 8)]]));
+check('II SHORT', [0x0102], tagData($tiff, 0x0112));
+check('II SHORT x3', [8, 8, 8], tagData($tiff, 0x0102));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -105,5 +105,13 @@ list($out, $err) = dumpTIFF(parseTIFF(tiff(false, [[0x010F, 2, 6, "Apple\0"]], 1
 check('hexdump gap no error', null, $err);
 check('hexdump gap bytes', 1, preg_match('/^\(useless scape\)\n.*\n0x00000000 +47 47 47 47 47 47 47 47 /m', $out));
 
+// T4: hexdump of an IFD without out-of-line values
+$data = tiff(false, [[0x0112, 3, 1, "\1\0"]]);
+list($out, $err) = dumpTIFF(parseTIFF($data), ['hexdump' => true]);
+check('hexdump inline-only IFD no error', null, $err);
+check('hexdump inline-only IFD no useless space', false, strpos($out, "(useless scape)"));
+check('hexdump inline-only IFD bytes', 1,
+      preg_match('/^0x00000000 +01 00 12 01 03 00 01 00 *\n0x00000010  00 00 01 00 00 00 00 00  00 00 +\n/m', $out));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

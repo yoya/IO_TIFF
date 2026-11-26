@@ -142,7 +142,11 @@ class IO_TIFF {
                     echo "(useless scape)".PHP_EOL;
                     $bitin->hexdump($nextOffset, $baseOffset - $nextOffset);
                 }
-                $nextOffset = $offsetTable->extendOffset + $offsetTable->extendSize;
+                if (is_null($offsetTable->extendOffset)) { // no out-of-line value
+                    $nextOffset = $offsetTable->baseOffset + $offsetTable->baseSize + 4;
+                } else {
+                    $nextOffset = $offsetTable->extendOffset + $offsetTable->extendSize;
+                }
                 $byteLength = $nextOffset - $offsetTable->baseOffset;
                 $bitin->hexdump($offsetTable->baseOffset, $byteLength);
             }

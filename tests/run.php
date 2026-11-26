@@ -166,5 +166,10 @@ parseTIFF(tiff(true, [[0x0112, 3, 1, pack('n', 1)]]));
 restore_error_handler();
 check('parse without deprecation', [], $deprecated);
 
+// T10: addIFDRemoveList() must update the property
+$tiff = new IO_TIFF();
+$tiff->addIFDRemoveList('GPSInfo');
+check('addIFDRemoveList', ['GPSInfo' => true], $tiff->IFDRemoveList);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -163,6 +163,6 @@ class IO_TIFF {
     }
     function addIFDRemoveList(string $ifdName) {
         assert(is_string($ifdName));
-        $IFDRemoveList [$ifdName] = true;
+        $this->IFDRemoveList[$ifdName] = true;
     }
 }

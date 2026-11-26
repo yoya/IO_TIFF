@@ -4,8 +4,8 @@
  * 2016/5/22- (c) yoya@awm.jp
  */
 
-require_once 'IO/TIFF/Bit.php';
-require_once 'IO/TIFF/Tag.php';
+require_once dirname(__FILE__).'/Bit.php';
+require_once dirname(__FILE__).'/Tag.php';
 
 class IO_TIFF_IFD {
     var $ifdName = null;

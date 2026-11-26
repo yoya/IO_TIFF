@@ -3,7 +3,7 @@ IO_TIFF
 
 日本語版: [README.md](README.md)
 
-A library for parsing and dumping the TIFF structure (IFDs and tags).
+A library for parsing, dumping and writing the TIFF structure (IFDs and tags).
 It reads TIFF and the formats that contain TIFF: Exif (`Exif\0\0` followed by TIFF), JPEG (the Exif in APP1) and DNG.
 It requires IO_Bit. Not limited in use, free to copy and modify under the MIT license.
 Please contact me if it does not work in your environment or if you want new features.
@@ -18,14 +18,14 @@ MIT License
 % composer require yoya/io_tiff
 ```
 
-The `require_once` calls inside the library are resolved through include_path, so put the IO_TIFF and IO_Bit directories on include_path (see the examples below).
+Load `vendor/autoload.php` and it is ready. Without Composer, put the IO_TIFF and IO_Bit directories on include_path.
 
 # Usage
 
 - tiffdump.php (dump of the IFDs and tags)
 
 ```
-% php -d include_path=vendor/yoya/io_tiff:vendor/yoya/io_bit vendor/yoya/io_tiff/sample/tiffdump.php
+% php vendor/yoya/io_tiff/sample/tiffdump.php
 Usage: php tiffdump.php -f <tiff_file> [-n] [-h] [-v] [-O] [-U] 
 ex) php tiffdump.php -f test.tiff -hnv 
 ```
@@ -37,7 +37,7 @@ ex) php tiffdump.php -f test.tiff -hnv
 - TIFF (DNG)
 
 ```
-% php -d include_path=vendor/yoya/io_tiff:vendor/yoya/io_bit vendor/yoya/io_tiff/sample/tiffdump.php -n -f vendor/yoya/io_tiff/test/APC_0025.dng
+% php vendor/yoya/io_tiff/sample/tiffdump.php -n -f vendor/yoya/io_tiff/test/APC_0025.dng
 ByteOrder:II(LittleEndian)
 TIFFVersion:0x002A
 IFD:0th
@@ -64,7 +64,7 @@ IFD:Exif
 - Exif
 
 ```
-% php -d include_path=vendor/yoya/io_tiff:vendor/yoya/io_bit vendor/yoya/io_tiff/sample/tiffdump.php -f vendor/yoya/io_tiff/test/IMG_0905.exif
+% php vendor/yoya/io_tiff/sample/tiffdump.php -f vendor/yoya/io_tiff/test/IMG_0905.exif
 Exif Format:
 ByteOrder:MM:(BigEndian)
 TIFFVersion:0x002A
@@ -99,7 +99,7 @@ IFD:Exif
 - JPEG (reads the Exif in APP1)
 
 ```
-% php -d include_path=vendor/yoya/io_tiff:vendor/yoya/io_bit vendor/yoya/io_tiff/sample/tiffdump.php -n -f vendor/yoya/io_tiff/test/IMG_0905.jpg
+% php vendor/yoya/io_tiff/sample/tiffdump.php -n -f vendor/yoya/io_tiff/test/IMG_0905.jpg
 JPEG Format:
 Exif Format:
 ByteOrder:MM:(BigEndian)
@@ -114,8 +114,7 @@ IFD:0th
 - From PHP
 
 ```php
-set_include_path('vendor/yoya/io_tiff'.PATH_SEPARATOR.'vendor/yoya/io_bit'.PATH_SEPARATOR.get_include_path());
-require_once 'IO/TIFF.php';
+require 'vendor/autoload.php';
 
 $tiff = new IO_TIFF();
 $tiff->parse(file_get_contents('vendor/yoya/io_tiff/test/IMG_1474.tiff'));  // TIFF, Exif, JPEG
@@ -123,31 +122,38 @@ $tiff->parse(file_get_contents('vendor/yoya/io_tiff/test/IMG_1474.tiff'));  // T
 $ifd0 = $tiff->IFDs['0th'];
 echo $ifd0->tagTable[0x0100]->data[0], "x", $ifd0->tagTable[0x0101]->data[0], PHP_EOL;  // 1600x1200
 echo IO_TIFF_Tag::getTagName(0x0103), PHP_EOL;  // Compression
+
+$ifd0->tagTable[0x0112]->data = [6];              // change Orientation
+file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG input)
 ```
 
 # Design
 
 | Class | Role |
 |---|---|
-| `IO_TIFF` | The whole TIFF. `parse()` detects the input kind, checks the header (byte order `MM`/`II`, version 0x2A), reads the IFDs and builds `IFDs` (IFD name → `IO_TIFF_IFD`). `dump()` |
+| `IO_TIFF` | The whole TIFF. `parse()` detects the input kind, checks the header (byte order `MM`/`II`, version 0x2A), reads the IFDs and builds `IFDs` (IFD name → `IO_TIFF_IFD`). `dump()` / `build()` |
 | `IO_TIFF_IFD` | One IFD. It holds `tagTable` (tag ID → `IO_TIFF_Tag`), the position and size of the IFD itself (`baseOffset`, `baseSize`) and the range of the values stored outside the IFD (`extendOffset`, `extendSize`) |
 | `IO_TIFF_Tag` | One tag. It holds the type (`type`), count (`count`), value position (`offset`) and value (`data`). The tag name table (`getTagName()`) is here too |
-| `IO_TIFF_Bit` | Extends `IO_Bit`. Reads and writes SHORT / LONG / RATIONAL / FLOAT / DOUBLE and so on in the given byte order |
+| `IO_TIFF_Bit` | Extends `IO_Bit`. Reads and writes the TIFF 6.0 types (BYTE to DOUBLE) in the given byte order |
 
 - Input: data starting with `II`/`MM` is TIFF, `Exif\0\0` is Exif, and `FF D8` is JPEG. For Exif and JPEG the TIFF part inside is taken out and read, and `tiffData` holds that TIFF part.
 - `data` is the raw bytes for ASCII and UNDEFINED, and an array of values otherwise (RATIONAL is `[numerator, denominator]`).
-- It reads IFD0 (0th), IFD1 (1th) and the Exif, GPS and Interoperability IFDs they point to (0x8769, 0x8825, 0xA005). `IFDs` is sorted by position.
+- It reads IFD0 (0th), IFD1 (1th), the Exif, GPS and Interoperability IFDs they point to (0x8769, 0x8825, 0xA005), and the IFDs of SubIFDs (0x014A).
+  SubIFDs IFDs are named `SubIFD0`, `SubIFD1`, ... (prefixed with the parent name, as in `1th.SubIFD0`, when the parent is not 0th). `IFDs` is sorted by position.
   An IFD pointer that loops back to one of its parents throws an exception.
 - All positions (`BaseOffset`, `Offset`, ...) count from the TIFF header (`MM`/`II`).
-- It has the same structure as IO_Exif, plus the FLOAT and DOUBLE types, TIFF and JPEG input, shortened dumps and hex dumps.
+- `build()` writes a TIFF: the header (the parsed byte order and version), then the IFDs in the order of `IFDs`, each followed by its out-of-line values, then copies the data that the IFDs point to (strips, tiles, the JPEG thumbnail, JPEG XR image and alpha data) and DNG ExtraCameraProfiles, and renumbers the offsets.
+  Tags are sorted by number and counts follow `data`, so a changed `data` is written. Values and IFDs are aligned to 2 bytes. A SHORT offset that no longer fits becomes LONG.
+- It has the same structure as IO_Exif, plus the IFD type, SubIFDs, TIFF and JPEG input, shortened dumps and hex dumps, and writing image data.
 
 # Known limitations
 
-- `build()` is unfinished and throws an exception for any input.
-- IFD2 and later (multi-page TIFF) and the IFDs that DNG's SubIFDs (0x014A) point to are not read.
-- The types SBYTE (6), SSHORT (8) and IFD (13) throw an exception, and nothing can be read.
+- IFD2 and later (multi-page TIFF) are not read. Neither are the IFDs that IFD-type tags point to (except SubIFDs).
+- The types are TIFF 6.0 types 1 to 12 and IFD (13). Any other type throws an exception, and nothing can be read.
+- `build()` does not reproduce the input bytes; it lays the data out again (gaps disappear and offsets change).
+  - MakerNote and the like move as raw bytes, so those holding offsets from the start of the file inside them end up with wrong offsets.
+  - These cannot be written and throw an exception: a pointer to an IFD that was not read (such as an IFD-type tag), an IFD after IFD1 or a SubIFD (multi-page), FreeOffsets, the old JPEG tables (JPEGQTables and so on), and offsets outside the data.
 - `tiffdump.php` shows `-U` in its usage but does not accept it, and `-v` does not change the output.
-- Composer autoload alone cannot load it (the `require_once` calls in the library use include_path).
 
 # Test
 

@@ -36,7 +36,8 @@ IO_JPEGXR (`class IO_JPEGXR extends IO_TIFF`) がこれを継承し、parse と 
 6. GitHub リリース
    - タイトルは変更の要約にし、利用者が読んで分かる言葉で書く。
 7. Wiki
-   - Wiki はまだ作られていない (GitHub の Web 画面で最初のページを作るまで `IO_TIFF.wiki.git` は存在しない)。この手順は飛ばす。
+   - Wiki は別リポジトリ (`git@github.com:yoya/IO_TIFF.wiki.git`)。Home (紹介・インストール・ページ一覧)、Design (設計・実装詳細・既知の制限)、Usage (コード例)、API (メソッド一覧) のページがある。
+   - 今回の変更で古くなった記述が無いか見て、あれば直す (既知の制限に書いた不具合を直したら、その行も消す)。README と食い違わないようにする。
 8. 反映の確認
    - リリースが最新版として見えていることを確かめる。
    - Packagist (`yoya/io_tiff`) に新しい版が反映されていることを確かめる (1.0.0 の時点では未登録で、packagist.org での登録は持ち主の操作)。

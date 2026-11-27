@@ -116,9 +116,6 @@ class IO_TIFF {
         foreach ($this->IFDs as $ifdName => $ifd) {
             $ifdNameByOffset[$ifd->baseOffset] = $ifdName;
         }
-        $src = new IO_TIFF_Bit();
-        $src->input($this->tiffData);
-        $src->setByteOrder($this->byteOrder);
         $srcSize = strlen($this->tiffData);
         /*
          * tags to write, and the IFDs / data that offset tags refer to
@@ -235,11 +232,9 @@ class IO_TIFF {
                     throw new Exception("build: $tagHex({$unsupportedTagTable[$tagNo]}) in IFD:$ifdName is not supported");
                 }
             }
-            if ((! in_array($ifdName, $chainNames, true)) &&
-                (! preg_match('/^(.*\.)?(Exif|GPSInfo|Interoperability)$/', $ifdName))) {
-                $src->setByteOffset($ifd->baseOffset + $ifd->baseSize);
-                if ($src->getLONG() !== 0) {
-                    throw new Exception("build: IFD:$ifdName is followed by another IFD (not supported)");
+            for ($n = 1 ; isset($this->IFDs["$ifdName.next$n"]) ; $n++) { // SubIFD chain
+                if (! isset($this->IFDRemoveList["$ifdName.next$n"])) {
+                    $queue []= "$ifdName.next$n";
                 }
             }
             $tagTables[$ifdName] = $tagTable;
@@ -251,6 +246,29 @@ class IO_TIFF {
             }
         }
         $tagTables = $orderedTagTables;
+        // next IFD of each IFD in the chains (0th, 1th, ... and SubIFD0, SubIFD0.next1, ...)
+        $nextIFDNames = [];
+        $chains = [$chainNames];
+        foreach ($tagTables as $ifdName => $tagTable) {
+            if (isset($this->IFDs["$ifdName.next1"])) {
+                $chain = [$ifdName];
+                for ($n = 1 ; isset($this->IFDs["$ifdName.next$n"]) ; $n++) {
+                    $chain []= "$ifdName.next$n";
+                }
+                $chains []= $chain;
+            }
+        }
+        foreach ($chains as $chain) {
+            $prev = null;
+            foreach ($chain as $ifdName) {
+                if (isset($tagTables[$ifdName])) {
+                    if ($prev !== null) {
+                        $nextIFDNames[$prev] = $ifdName;
+                    }
+                    $prev = $ifdName;
+                }
+            }
+        }
         /*
          * layout (again when a SHORT offset tag needs LONG)
          */
@@ -341,12 +359,7 @@ class IO_TIFF {
                     }
                 }
             }
-            $chainIndex = array_search($ifdName, $chainNames, true);
-            if (($chainIndex !== false) && isset($chainNames[$chainIndex + 1])) {
-                $bit->putLONG($ifdOffsets[$chainNames[$chainIndex + 1]]);
-            } else {
-                $bit->putLONG(0);
-            }
+            $bit->putLONG(isset($nextIFDNames[$ifdName]) ? $ifdOffsets[$nextIFDNames[$ifdName]] : 0);
             foreach ($values as $tagNo => $data) {
                 $bit->alignNBytes(2);
                 if ($bit->getByteOffset() !== $valueOffsets[$ifdName][$tagNo]) {

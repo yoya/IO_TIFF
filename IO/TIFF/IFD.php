@@ -107,6 +107,21 @@ class IO_TIFF_IFD {
                 if ($subOffset > 0) {
                     $subName = ($this->ifdName === "0th") ? "SubIFD$i" : "{$this->ifdName}.SubIFD$i";
                     $ifdList += IO_TIFF_IFD::Factory($bit, $subOffset, $subName, $parentOffsets);
+                    // IFDs chained after the SubIFD: "SubIFD0.next1", "SubIFD0.next2", ...
+                    // stops at 0, outside the data, or back to the chain
+                    $chainOffsets = [$subOffset => true];
+                    $chainName = $subName;
+                    for ($n = 1 ; isset($ifdList[$chainName]) ; $n++) {
+                        $bit->setByteOffset($ifdList[$chainName]->baseOffset + $ifdList[$chainName]->baseSize);
+                        $chainOffset = $bit->getLONG();
+                        if (($chainOffset === 0) || (strlen($bit->_data) < $chainOffset + 2) ||
+                            isset($chainOffsets[$chainOffset])) {
+                            break;
+                        }
+                        $chainOffsets[$chainOffset] = true;
+                        $chainName = "$subName.next$n";
+                        $ifdList += IO_TIFF_IFD::Factory($bit, $chainOffset, $chainName, $parentOffsets);
+                    }
                 }
             }
         }

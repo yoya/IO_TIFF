@@ -223,7 +223,7 @@ foreach ([[4, 1], [13, 2]] as $typeCount) {
 
 // build(): TIFF laid out like libtiff (values and image data before each IFD, gaps)
 // $ifds: [name => [[tag, type, count, raw value | ['ifd', name] | ['data', bytes]], ...]]
-// '0th' is first, and 0th, 1th, 2th, ... are linked in this order
+// '0th' is first, and 0th, 1th, 2th, ... (and X, X.next1, X.next2, ...) are linked in this order
 function layoutTIFF($bigEndian, $ifds) {
     $s = function ($v) use ($bigEndian) { return pack($bigEndian ? 'n' : 'v', $v); };
     $l = function ($v) use ($bigEndian) { return pack($bigEndian ? 'N' : 'V', $v); };
@@ -261,8 +261,15 @@ function layoutTIFF($bigEndian, $ifds) {
                 $out .= str_pad($value, 4, "\0");
             }
         }
-        if (preg_match('/^(\d+)th$/', $name, $m) && isset($ifds[($m[1] + 1).'th'])) {
-            $patches []= [strlen($out), ($m[1] + 1).'th'];
+        if (preg_match('/^(\d+)th$/', $name, $m)) {
+            $nextName = ($m[1] + 1).'th';
+        } else if (preg_match('/^(.*)\.next(\d+)$/', $name, $m)) {
+            $nextName = $m[1].'.next'.($m[2] + 1);
+        } else {
+            $nextName = "$name.next1";
+        }
+        if (isset($ifds[$nextName])) {
+            $patches []= [strlen($out), $nextName];
         }
         $out .= "\0\0\0\0GGGG";
     }
@@ -423,7 +430,31 @@ check("build image data out of range", "build: 0x0111 in IFD:0th refers beyond t
 $data = layoutTIFF(false, ['0th' => [[0x014A, 4, 1, ['ifd', 'SubIFD0']]], 'SubIFD0' => [[0x0100, 4, 1, pack('V', 2)]]]);
 $data .= pack('v', 0).pack('V', 0);
 $data = substr_replace($data, pack('V', strlen($data) - 6), strpos($data, pack('vvVV', 0x0100, 4, 1, 2)) + 12, 4);
-check("build SubIFD chain", "build: IFD:SubIFD0 is followed by another IFD (not supported)", buildError(parseTIFF($data)));
+$tiff = parseTIFF($data);
+check("SubIFD chain IFDs", ['0th', 'SubIFD0', 'SubIFD0.next1'], array_keys($tiff->IFDs));
+$tiff2 = parseTIFF($tiff->build());
+check("SubIFD chain build IFDs", ['0th', 'SubIFD0', 'SubIFD0.next1'], array_keys($tiff2->IFDs));
+check("SubIFD chain build tag values", tagValues($tiff), tagValues($tiff2));
+$tiff->addIFDRemoveList('SubIFD0.next1');
+check("SubIFD chain remove", ['0th', 'SubIFD0'], array_keys(parseTIFF($tiff->build())->IFDs));
+foreach ([true, false] as $bigEndian) {
+    $bo = $bigEndian ? 'MM' : 'II';
+    $tiff = parseTIFF(layoutTIFF($bigEndian, [
+        '0th' => array_merge(page($bigEndian, 0), [[0x014A, 4, 1, ['ifd', 'SubIFD0']]]),
+        'SubIFD0' => page($bigEndian, 10),
+        'SubIFD0.next1' => page($bigEndian, 11),
+        'SubIFD0.next2' => page($bigEndian, 12)]));
+    $names = ['0th', 'SubIFD0', 'SubIFD0.next1', 'SubIFD0.next2'];
+    check("$bo SubIFD chain x3 IFDs", $names, array_keys($tiff->IFDs));
+    $out = $tiff->build();
+    $tiff2 = parseTIFF($out);
+    check("$bo SubIFD chain x3 build", [$names, tagValues($tiff), imageData($tiff), bin2hex($out)],
+          [array_keys($tiff2->IFDs), tagValues($tiff2), imageData($tiff2), bin2hex($tiff2->build())]);
+    $tiff->addIFDRemoveList('SubIFD0.next1');
+    $tiff3 = parseTIFF($tiff->build());
+    check("$bo SubIFD chain x3 remove middle", [['0th', 'SubIFD0', 'SubIFD0.next1'], [12]],
+          [array_keys($tiff3->IFDs), $tiff3->IFDs['SubIFD0.next1']->tagTable[0x0100]->data]);
+}
 
 // multi-page TIFF (IFD chain 0th, 1th, 2th) with SubIFDs of each page
 function page($bigEndian, $n) {

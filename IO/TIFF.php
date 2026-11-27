@@ -426,7 +426,7 @@ class IO_TIFF {
             }
         }
     }
-    function addIFDRemoveList(string $ifdName) {
+    function addIFDRemoveList($ifdName) {
         assert(is_string($ifdName));
         $this->IFDRemoveList[$ifdName] = true;
     }

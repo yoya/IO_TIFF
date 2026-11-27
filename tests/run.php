@@ -533,6 +533,24 @@ foreach ([true, false] as $bigEndian) {
     check("$bo page 2 Exif removed", ['0th', 'Exif', '1th', '1th.GPSInfo'], array_keys(parseTIFF($tiff->build())->IFDs));
 }
 
+// JPEG XR (version 0x01BC) is parsed and built as is; other versions are rejected
+foreach ([true, false] as $bigEndian) {
+    $bo = $bigEndian ? 'MM' : 'II';
+    $data = tiff($bigEndian, [[0x0100, 4, 1, pack($bigEndian ? 'N' : 'V', 640)]]);
+    $jxr = substr_replace($data, pack($bigEndian ? 'n' : 'v', 0x01BC), 2, 2);
+    $tiff = parseTIFF($jxr);
+    check("$bo JPEG XR version", 0x01BC, $tiff->tiffVersion);
+    check("$bo JPEG XR tag", [640], tagData($tiff, 0x0100));
+    check("$bo JPEG XR build version", bin2hex(substr($jxr, 0, 4)), bin2hex(substr($tiff->build(), 0, 4)));
+    $err = null;
+    try {
+        parseTIFF(substr_replace($data, pack($bigEndian ? 'n' : 'v', 0x002B), 2, 2));
+    } catch (Exception $e) {
+        $err = $e->getMessage();
+    }
+    check("$bo unknown version", 'Unknown TIFF version:0x2b', $err);
+}
+
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');
 $code = 'set_include_path("/nonexistent"); require_once '.var_export($bitFile, true).';'

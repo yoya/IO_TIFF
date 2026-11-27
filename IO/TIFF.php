@@ -65,7 +65,8 @@ class IO_TIFF {
         }
         $bit->setByteOrder($this->byteOrder);
         $tiffVersion = $bit->getSHORT();
-        if ($tiffVersion !== 0x002A) {
+        if (($tiffVersion !== 0x002A) && // TIFF
+            ($tiffVersion !== 0x01BC)) {  // JPEG XR
             throw new Exception("Unknown TIFF version:0x".dechex($tiffVersion));
         }
         $this->tiffVersion = $tiffVersion;

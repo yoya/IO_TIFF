@@ -168,3 +168,9 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 - http://dsas.blog.klab.org/archives/52123322.html
 - http://www.vieas.com/exif23.html
 - https://partners.adobe.com/public/developer/en/tiff/TIFF6.pdf
+
+## IO_Bit の利用箇所
+
+`IO_TIFF_Bit` は `IO_Bit` を継承し、ヘッダの `II` / `MM` に応じて整数の読み書きのバイト順を切り替えます。
+
+[IO_Bit Wiki](https://github.com/yoya/IO_Bit/wiki)

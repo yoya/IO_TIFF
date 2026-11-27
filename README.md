@@ -139,7 +139,8 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 - 入力: 先頭が `II`/`MM` なら TIFF、`Exif\0\0` なら Exif、`FF D8` なら JPEG とみなす。Exif と JPEG は中の TIFF 部分を取り出して読み、`tiffData` にはその TIFF 部分が入る。
 - `data` は、ASCII と UNDEFINED ならバイト列のまま、それ以外は値の配列 (RATIONAL は `[分子, 分母]`)。
 - IFD の連鎖 0th, 1th, 2th, ... (複数ページ) と、そこから指される Exif・GPS・Interoperability の IFD (0x8769, 0x8825, 0xA005)、SubIFDs (0x014A) の IFD を読む。
-  SubIFDs の IFD は `SubIFD0`, `SubIFD1`, ... と名付ける (親が 0th 以外なら `1th.SubIFD0` のように親の名前を付ける)。`IFDs` は位置の順に並ぶ。
+  SubIFDs の IFD は `SubIFD0`, `SubIFD1`, ... と名付ける (親が 0th 以外なら `1th.SubIFD0` のように親の名前を付ける)。SubIFD の後に連なる IFD は `SubIFD0.next1`, `SubIFD0.next2`, ...。
+  0th 以外 (2 ページ目以降や SubIFD) から指される Exif・GPS・Interoperability の IFD は、`1th.Exif`, `1th.Interoperability` のようにページ (や SubIFD) の名前を付ける。0th のものは `Exif` などのまま。`IFDs` は位置の順に並ぶ。
   IFD のポインタが自分の親を指してループしていると例外を投げる。
 - 位置 (`BaseOffset`, `Offset` など) は、どれも TIFF ヘッダ (`MM`/`II`) からの位置。
 - `build()` は TIFF を書き出す。ヘッダ (読んだバイトオーダーとバージョン) の後に、`IFDs` の並び順に IFD とその外の値を詰めて書き、最後に IFD から指される画像データ (ストリップ、タイル、JPEG サムネイル、JPEG XR の画像・アルファ) と DNG の ExtraCameraProfiles を写して、オフセットを付け直す。
@@ -149,11 +150,11 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 
 # 既知の制限
 
-- IFD 型のタグが指す IFD は (SubIFDs 以外は) 読まない。2 ページ目以降の Exif・GPS などのポインタは、名前が 0th のものと重なるので読まない。
+- IFD 型のタグが指す IFD は (SubIFDs 以外は) 読まない。
 - 型は TIFF 6.0 の 1〜12 と IFD (13)。それ以外の型があると例外になり、全体を読めない。
 - `build()` は元のバイト列をそのまま再現するのではなく、配置を詰め直す (隙間は無くなり、オフセットは変わる)。
   - MakerNote などはバイト列のまま別の位置へ移るので、ファイル先頭からのオフセットを中に持つものは、中のオフセットが合わなくなる。
-  - 次のものは書き出せず例外になる: 読んでいない IFD を指すポインタ (IFD 型のタグなど)、SubIFD の後に続く IFD、FreeOffsets、旧 JPEG の表 (JPEGQTables など)、データの外を指すオフセット。
+  - 次のものは書き出せず例外になる: 読んでいない IFD を指すポインタ (IFD 型のタグなど)、FreeOffsets、旧 JPEG の表 (JPEGQTables など)、データの外を指すオフセット。
 - `tiffdump.php` の `-U` は使い方に出るが受け付けず、`-v` は出力を変えない。
 
 # Test

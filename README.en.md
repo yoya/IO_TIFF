@@ -139,7 +139,8 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG
 - Input: data starting with `II`/`MM` is TIFF, `Exif\0\0` is Exif, and `FF D8` is JPEG. For Exif and JPEG the TIFF part inside is taken out and read, and `tiffData` holds that TIFF part.
 - `data` is the raw bytes for ASCII and UNDEFINED, and an array of values otherwise (RATIONAL is `[numerator, denominator]`).
 - It reads the IFD chain 0th, 1th, 2th, ... (multi-page), the Exif, GPS and Interoperability IFDs they point to (0x8769, 0x8825, 0xA005), and the IFDs of SubIFDs (0x014A).
-  SubIFDs IFDs are named `SubIFD0`, `SubIFD1`, ... (prefixed with the parent name, as in `1th.SubIFD0`, when the parent is not 0th). `IFDs` is sorted by position.
+  SubIFDs IFDs are named `SubIFD0`, `SubIFD1`, ... (prefixed with the parent name, as in `1th.SubIFD0`, when the parent is not 0th). IFDs chained after a SubIFD are `SubIFD0.next1`, `SubIFD0.next2`, ....
+  Exif, GPS and Interoperability IFDs pointed to from other than 0th (the 2nd and later pages, SubIFDs) are prefixed with the page (or SubIFD) name, as in `1th.Exif` and `1th.Interoperability`. Those of 0th keep `Exif` and so on. `IFDs` is sorted by position.
   An IFD pointer that loops back to one of its parents throws an exception.
 - All positions (`BaseOffset`, `Offset`, ...) count from the TIFF header (`MM`/`II`).
 - `build()` writes a TIFF: the header (the parsed byte order and version), then the IFDs in the order of `IFDs`, each followed by its out-of-line values, then copies the data that the IFDs point to (strips, tiles, the JPEG thumbnail, JPEG XR image and alpha data) and DNG ExtraCameraProfiles, and renumbers the offsets.
@@ -149,11 +150,11 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG
 
 # Known limitations
 
-- The IFDs that IFD-type tags point to are not read (except SubIFDs). Exif, GPS and other pointers of the 2nd and later pages are not read either, since their names collide with those of 0th.
+- The IFDs that IFD-type tags point to are not read (except SubIFDs).
 - The types are TIFF 6.0 types 1 to 12 and IFD (13). Any other type throws an exception, and nothing can be read.
 - `build()` does not reproduce the input bytes; it lays the data out again (gaps disappear and offsets change).
   - MakerNote and the like move as raw bytes, so those holding offsets from the start of the file inside them end up with wrong offsets.
-  - These cannot be written and throw an exception: a pointer to an IFD that was not read (such as an IFD-type tag), an IFD after a SubIFD, FreeOffsets, the old JPEG tables (JPEGQTables and so on), and offsets outside the data.
+  - These cannot be written and throw an exception: a pointer to an IFD that was not read (such as an IFD-type tag), FreeOffsets, the old JPEG tables (JPEGQTables and so on), and offsets outside the data.
 - `tiffdump.php` shows `-U` in its usage but does not accept it, and `-v` does not change the output.
 
 # Test

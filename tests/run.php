@@ -475,6 +475,33 @@ check("remove GPSInfo", [['0th', 'Exif'], false],
 $tiff->addIFDRemoveList('0th');
 check("remove 0th", "build: IFD:0th can not be removed", buildError($tiff));
 
+// 2-page TIFF whose 2nd page has Exif (with Interoperability) and GPSInfo IFDs
+foreach ([true, false] as $bigEndian) {
+    $bo = $bigEndian ? 'MM' : 'II';
+    $s = $bigEndian ? 'n' : 'v';
+    $data = layoutTIFF($bigEndian, [
+        '0th' => array_merge(page($bigEndian, 0), [[0x8769, 4, 1, ['ifd', 'Exif']]]),
+        'Exif' => [[0xA002, 3, 1, pack($s, 100)]],
+        '1th' => array_merge(page($bigEndian, 1), [[0x8769, 4, 1, ['ifd', '1th.Exif']],
+                                                    [0x8825, 4, 1, ['ifd', '1th.GPSInfo']]]),
+        '1th.Exif' => [[0xA002, 3, 1, pack($s, 200)], [0xA005, 4, 1, ['ifd', '1th.Interoperability']]],
+        '1th.Interoperability' => [[0x0001, 2, 4, "R98\0"]],
+        '1th.GPSInfo' => [[0x0000, 1, 4, "\2\2\0\0"]]]);
+    $tiff = parseTIFF($data);
+    $names = ['0th', 'Exif', '1th', '1th.Exif', '1th.Interoperability', '1th.GPSInfo'];
+    check("$bo page 2 Exif IFDs", $names, array_keys($tiff->IFDs));
+    check("$bo page 2 Exif value", [[100], [200]],
+          [$tiff->IFDs['Exif']->tagTable[0xA002]->data, $tiff->IFDs['1th.Exif']->tagTable[0xA002]->data]);
+    $out = $tiff->build();
+    $tiff2 = parseTIFF($out);
+    check("$bo page 2 Exif build IFDs", $names, array_keys($tiff2->IFDs));
+    check("$bo page 2 Exif build tag values", tagValues($tiff), tagValues($tiff2));
+    check("$bo page 2 Exif build image data", imageData($tiff), imageData($tiff2));
+    check("$bo page 2 Exif build again identical", bin2hex($out), bin2hex($tiff2->build()));
+    $tiff->addIFDRemoveList('1th.Exif');
+    check("$bo page 2 Exif removed", ['0th', 'Exif', '1th', '1th.GPSInfo'], array_keys(parseTIFF($tiff->build())->IFDs));
+}
+
 // the library loads its own files without include_path (Composer install)
 $bitFile = stream_resolve_include_path('IO/Bit.php');
 $code = 'set_include_path("/nonexistent"); require_once '.var_export($bitFile, true).';'

@@ -235,7 +235,8 @@ class IO_TIFF {
                     throw new Exception("build: $tagHex({$unsupportedTagTable[$tagNo]}) in IFD:$ifdName is not supported");
                 }
             }
-            if (! in_array($ifdName, array_merge($chainNames, array_values($IFDNameTable)), true)) {
+            if ((! in_array($ifdName, $chainNames, true)) &&
+                (! preg_match('/^(.*\.)?(Exif|GPSInfo|Interoperability)$/', $ifdName))) {
                 $src->setByteOffset($ifd->baseOffset + $ifd->baseSize);
                 if ($src->getLONG() !== 0) {
                     throw new Exception("build: IFD:$ifdName is followed by another IFD (not supported)");

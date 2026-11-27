@@ -83,12 +83,21 @@ class IO_TIFF_IFD {
         }
         $nextOffset = $bit->getByteOffset(); // offset save
         $ifdList = array();
+        // Exif/GPSInfo/Interoperability of 0th keep their names, others get
+        // a prefix: "1th.Exif", "1th.Interoperability", "SubIFD0.Exif", ...
+        if ($this->ifdName === "0th") {
+            $prefix = "";
+        } else if (preg_match('/^(.*\.)?(Exif|GPSInfo|Interoperability)$/', $this->ifdName, $m)) {
+            $prefix = $m[1];
+        } else {
+            $prefix = $this->ifdName.".";
+        }
         foreach ($IFDNameTable as $tagNo => $tagName) {
             if (! empty($tagTable[$tagNo])) {
                 // echo "XXX: $tagName\n";
                 $tag = $tagTable[$tagNo];
                 if ($tag->offset > 0) {
-                    $ifdList += IO_TIFF_IFD::Factory($bit, $tag->offset, $tagName, $parentOffsets);
+                    $ifdList += IO_TIFF_IFD::Factory($bit, $tag->offset, $prefix.$tagName, $parentOffsets);
                 }
             }
         }

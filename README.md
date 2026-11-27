@@ -4,7 +4,7 @@ IO_TIFF
 English version: [README.en.md](README.en.md)
 
 TIFF の構造 (IFD とタグ) を解釈・ダンプ・書き出しする為のライブラリです。
-TIFF と、TIFF を中に持つ Exif (`Exif\0\0` + TIFF)・JPEG (APP1 の Exif)・DNG を読めます。
+TIFF と、TIFF を中に持つ Exif (`Exif\0\0` + TIFF)・JPEG (APP1 の Exif)・DNG を読めます。JPEG XR (バージョン 0x01BC の TIFF 構造) も読めます。
 IO_Bit が必要です。利用に制限はかけません。コピーも改変もご自由にどうぞ。MIT ライセンスにしました。
 自分の環境だと動かないとか、機能が欲しいとかいった要望があれば連絡下さい。
 
@@ -131,7 +131,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 
 | クラス | 役割 |
 |---|---|
-| `IO_TIFF` | TIFF 全体。`parse()` で入力の種類を見分け、ヘッダ (バイトオーダー `MM`/`II`、バージョン 0x2A) を確かめ、IFD を読んで `IFDs` (IFD 名 → `IO_TIFF_IFD`) を作る。`dump()` / `build()` |
+| `IO_TIFF` | TIFF 全体。`parse()` で入力の種類を見分け、ヘッダ (バイトオーダー `MM`/`II`、バージョン 0x2A、JPEG XR は 0x01BC) を確かめ、IFD を読んで `IFDs` (IFD 名 → `IO_TIFF_IFD`) を作る。`dump()` / `build()` |
 | `IO_TIFF_IFD` | IFD 1 個。`tagTable` (タグ ID → `IO_TIFF_Tag`) と、IFD 本体の位置・大きさ (`baseOffset`, `baseSize`)、IFD の外に置かれた値の範囲 (`extendOffset`, `extendSize`) を持つ |
 | `IO_TIFF_Tag` | タグ 1 個。型 (`type`)、個数 (`count`)、値の位置 (`offset`)、値 (`data`) を持つ。タグ名の表 (`getTagName()`) もここ |
 | `IO_TIFF_Bit` | `IO_Bit` の拡張。バイトオーダーに従って TIFF 6.0 の型 (BYTE〜DOUBLE) を読み書きする |

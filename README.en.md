@@ -4,7 +4,7 @@ IO_TIFF
 日本語版: [README.md](README.md)
 
 A library for parsing, dumping and writing the TIFF structure (IFDs and tags).
-It reads TIFF and the formats that contain TIFF: Exif (`Exif\0\0` followed by TIFF), JPEG (the Exif in APP1) and DNG.
+It reads TIFF and the formats that contain TIFF: Exif (`Exif\0\0` followed by TIFF), JPEG (the Exif in APP1) and DNG. It also reads JPEG XR (the TIFF structure with version 0x01BC).
 It requires IO_Bit. Not limited in use, free to copy and modify under the MIT license.
 Please contact me if it does not work in your environment or if you want new features.
 
@@ -131,7 +131,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG
 
 | Class | Role |
 |---|---|
-| `IO_TIFF` | The whole TIFF. `parse()` detects the input kind, checks the header (byte order `MM`/`II`, version 0x2A), reads the IFDs and builds `IFDs` (IFD name → `IO_TIFF_IFD`). `dump()` / `build()` |
+| `IO_TIFF` | The whole TIFF. `parse()` detects the input kind, checks the header (byte order `MM`/`II`, version 0x2A, or 0x01BC for JPEG XR), reads the IFDs and builds `IFDs` (IFD name → `IO_TIFF_IFD`). `dump()` / `build()` |
 | `IO_TIFF_IFD` | One IFD. It holds `tagTable` (tag ID → `IO_TIFF_Tag`), the position and size of the IFD itself (`baseOffset`, `baseSize`) and the range of the values stored outside the IFD (`extendOffset`, `extendSize`) |
 | `IO_TIFF_Tag` | One tag. It holds the type (`type`), count (`count`), value position (`offset`) and value (`data`). The tag name table (`getTagName()`) is here too |
 | `IO_TIFF_Bit` | Extends `IO_Bit`. Reads and writes the TIFF 6.0 types (BYTE to DOUBLE) in the given byte order |

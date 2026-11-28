@@ -558,5 +558,296 @@ $code = 'set_include_path("/nonexistent"); require_once '.var_export($bitFile, t
 $out = shell_exec(escapeshellarg(PHP_BINARY).' -d display_errors=stderr -r '.escapeshellarg($code).' 2>&1');
 check('load without include_path', 'ok', $out);
 
+/*
+ * synthetic test data (tests/data, made by tests/data/make.php)
+ */
+function checkThrows($name, $pattern, $func) {
+    try {
+        $func();
+        check($name, "exception matching $pattern", 'no exception');
+    } catch (Exception $e) {
+        check($name, 1, preg_match($pattern, $e->getMessage()));
+    }
+}
+
+// runs php with the same include_path; [exit status, stdout, stderr] (exit -1 on timeout)
+function runPHP($args, $timeout = 60) {
+    $cmd = array_merge([PHP_BINARY, '-d', 'include_path='.get_include_path(), '-d', 'error_reporting=E_ALL',
+                        '-d', 'display_errors=stderr', '-d', 'log_errors=0'], $args);
+    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, dirname(dirname(__FILE__)));
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $out = $err = '';
+    $start = microtime(true);
+    while (true) {
+        $out .= stream_get_contents($pipes[1]);
+        $err .= stream_get_contents($pipes[2]);
+        $status = proc_get_status($proc);
+        if (! $status['running']) {
+            $out .= stream_get_contents($pipes[1]);
+            $err .= stream_get_contents($pipes[2]);
+            proc_close($proc);
+            return [$status['exitcode'], $out, $err];
+        }
+        if (microtime(true) - $start > $timeout) {
+            proc_terminate($proc, 9);
+            proc_close($proc);
+            return [-1, $out, $err."timeout"];
+        }
+        usleep(10000);
+    }
+}
+
+$dataDir = dirname(__FILE__).'/data';
+require_once $dataDir.'/make.php';
+
+// the files are up to date (make.php writes the same bytes)
+$madeFiles = makeFiles();
+foreach ($madeFiles as $name => $bytes) {
+    check("data $name is made by make.php", md5($bytes), md5_file("$dataDir/$name"));
+}
+$names = array_keys($madeFiles);
+sort($names);
+check("data files", $names, array_values(array_diff(array_map('basename', glob("$dataDir/*")), ['make.php'])));
+$madeFiles = array_keys($madeFiles);
+
+// parse: every field type and IFD of all-mm.tif / all-ii.tif
+foreach (['MM' => 'all-mm.tif', 'II' => 'all-ii.tif'] as $bo => $file) {
+    $data = file_get_contents("$dataDir/$file");
+    $tiff = parseTIFF($data);
+    $IFDs = $tiff->IFDs;
+    check("$file byte order", ($bo === 'MM') ? 1 : 2, $tiff->byteOrder);
+    check("$file version", 0x2A, $tiff->tiffVersion);
+    check("$file IFDs", ['0th', 'SubIFD0', 'SubIFD0.next1', 'SubIFD1', 'Exif', 'Interoperability', 'GPSInfo', '1th', '2th'],
+          array_keys($IFDs));
+    $t = $IFDs['0th']->tagTable;
+    $expect = [0x00FE => [4, 1, [0]], 0x0100 => [3, 1, [4]], 0x0101 => [4, 1, [3]], 0x0102 => [3, 3, [8, 8, 8]],
+               0x0103 => [3, 1, [1]], 0x0106 => [3, 1, [2]], 0x010E => [2, 20, "synthetic all types\0"],
+               0x010F => [2, 8, "IO_TIFF\0"], 0x0110 => [2, 2, "t\0"], 0x0115 => [3, 1, [3]], 0x0116 => [3, 1, [2]],
+               0x0117 => [4, 2, [24, 12]], 0x011A => [5, 1, [[72, 1]]], 0x011B => [5, 1, [[300, 4]]],
+               0x0128 => [3, 1, [2]], 0xC000 => [1, 3, [0, 127, 255]], 0xC001 => [1, 5, [1, 2, 3, 4, 5]],
+               0xC002 => [6, 3, [-128, -1, 127]], 0xC003 => [7, 3, "a\0b"], 0xC004 => [8, 3, [-1, -32768, 32767]],
+               0xC005 => [9, 2, [-2147483648, 2147483647]], 0xC006 => [10, 2, [[-1, 3], [5, -7]]],
+               0xC007 => [11, 1, [1.5]], 0xC008 => [11, 2, [0.25, -2.0]], 0xC009 => [12, 1, [-0.125]],
+               0xC00A => [13, 1, [0]], 0xC00B => [3, 2, [0xFFFF, 0]], 0xC00C => [4, 1, [0xFFFFFFFF]],
+               0xC00D => [2, 1, "x"]];
+    foreach ($expect as $tagNo => $e) {
+        check(sprintf("$file 0th 0x%04X", $tagNo), $e, [$t[$tagNo]->type, $t[$tagNo]->count, $t[$tagNo]->data]);
+    }
+    check("$file 0th tags", 33, count($t));
+    $tagNos = array_merge(array_keys($expect), [0x0111, 0x014A, 0x8769, 0x8825]);
+    sort($tagNos);
+    check("$file 0th tag order", $tagNos, array_keys($t));
+    check("$file 0th inline value has no offset", [null, null, null], [$t[0xC000]->offset, $t[0xC003]->offset, $t[0xC007]->offset]);
+    check("$file 0th SubIFDs", [13, 2, [$IFDs['SubIFD0']->baseOffset, $IFDs['SubIFD1']->baseOffset]],
+          [$t[0x014A]->type, $t[0x014A]->count, $t[0x014A]->data]);
+    check("$file 0th Exif / GPS pointers", [[null, $IFDs['Exif']->baseOffset], [null, $IFDs['GPSInfo']->baseOffset]],
+          [[$t[0x8769]->data, $t[0x8769]->offset], [$t[0x8825]->data, $t[0x8825]->offset]]);
+    // image data
+    $stripData = function ($ifd) use ($tiff) {
+        $list = [];
+        foreach ($ifd->tagTable[0x0111]->data as $i => $offset) {
+            $list []= substr($tiff->tiffData, $offset, $ifd->tagTable[0x0117]->data[$i]);
+        }
+        return $list;
+    };
+    check("$file 0th strips", strips(4, 3, 2, 0), $stripData($IFDs['0th']));
+    check("$file SubIFD0", [[1], [2], [1], strips(2, 1, 1, 10)],
+          [$IFDs['SubIFD0']->tagTable[0x00FE]->data, $IFDs['SubIFD0']->tagTable[0x0100]->data,
+           $IFDs['SubIFD0']->tagTable[0x0101]->data, $stripData($IFDs['SubIFD0'])]);
+    check("$file SubIFD0.next1", [0x00FE => [1], 0x0100 => [1]],
+          array_map(function ($tag) { return $tag->data; }, $IFDs['SubIFD0.next1']->tagTable));
+    check("$file SubIFD1", [[1], [2], strips(1, 2, 2, 11)],
+          [$IFDs['SubIFD1']->tagTable[0x0100]->data, $IFDs['SubIFD1']->tagTable[0x0101]->data, $stripData($IFDs['SubIFD1'])]);
+    $e = $IFDs['Exif']->tagTable;
+    check("$file Exif", ["0232", "2026:11:28 12:34:56\0", [7, 7, "MAKER\0\1"], [4], [3], $IFDs['Interoperability']->baseOffset],
+          [$e[0x9000]->data, $e[0x9003]->data, [$e[0x927C]->type, $e[0x927C]->count, $e[0x927C]->data],
+           $e[0xA002]->data, $e[0xA003]->data, $e[0xA005]->offset]);
+    check("$file Interoperability", ["R98\0", "0100"],
+          [$IFDs['Interoperability']->tagTable[0x0001]->data, $IFDs['Interoperability']->tagTable[0x0002]->data]);
+    $g = $IFDs['GPSInfo']->tagTable;
+    check("$file GPSInfo", [[2, 3, 0, 0], "N\0", [[35, 1], [40, 1], [1234, 100]], [0], [[100, 1]]],
+          [$g[0x0000]->data, $g[0x0001]->data, $g[0x0002]->data, $g[0x0005]->data, $g[0x0006]->data]);
+    $t1 = $IFDs['1th']->tagTable;
+    check("$file 1th JPEG thumbnail", [[6], [9], $thumb],
+          [$t1[0x0103]->data, $t1[0x0202]->data, substr($data, $t1[0x0201]->data[0], $t1[0x0202]->data[0])]);
+    $t2 = $IFDs['2th']->tagTable;
+    check("$file 2th", [[3], [5], [18, 18, 9], strips(3, 5, 2, 2), [3, 40, range(0, 39)]],
+          [$t2[0x0100]->data, $t2[0x0101]->data, $t2[0x0117]->data, $stripData($IFDs['2th']),
+           [$t2[0xC010]->type, $t2[0xC010]->count, $t2[0xC010]->data]]);
+    $aligned = true;
+    foreach ($IFDs as $ifd) {
+        $aligned = $aligned && ($ifd->baseOffset % 2 === 0);
+    }
+    check("$file IFDs word aligned", true, $aligned);
+    // build(): the files are in build()'s layout, so the output is the same bytes
+    check("$file build identical", md5($data), md5($tiff->build()));
+}
+check("MM and II same values", tagValues(parseTIFF(file_get_contents("$dataDir/all-mm.tif"))),
+      tagValues(parseTIFF(file_get_contents("$dataDir/all-ii.tif"))));
+
+// Exif and JPEG input
+$exifTIFF = substr(file_get_contents("$dataDir/exif-ii.exif"), 6);
+foreach (['exif-ii.exif', 'exif.jpg'] as $file) {
+    $tiff = parseTIFF(file_get_contents("$dataDir/$file"));
+    check("$file tiffData", md5($exifTIFF), md5($tiff->tiffData));
+    check("$file IFDs", ['0th', 'Exif', 'GPSInfo'], array_keys($tiff->IFDs));
+    check("$file values", ["Maker\0", [6], "0230", [1], [2, 2, 0, 0]],
+          [$tiff->IFDs['0th']->tagTable[0x010F]->data, $tiff->IFDs['0th']->tagTable[0x0112]->data,
+           $tiff->IFDs['Exif']->tagTable[0x9000]->data, $tiff->IFDs['Exif']->tagTable[0xA001]->data,
+           $tiff->IFDs['GPSInfo']->tagTable[0x0000]->data]);
+    check("$file build identical (TIFF part)", md5($exifTIFF), md5($tiff->build()));
+}
+
+// edit: change, add and remove
+$tiff = parseTIFF(file_get_contents("$dataDir/exif-ii.exif"));
+$tiff->IFDs['0th']->tagTable[0x0112]->data = [8];
+$tiff->IFDs['0th']->tagTable[0x013B] = IO_TIFF_Tag::Factory(2, 0, null, "", 2);
+$tiff->IFDs['0th']->tagTable[0x013B]->data = "Artist name\0";
+$tiff->IFDs['Exif']->tagTable[0xA002] = IO_TIFF_Tag::Factory(4, 1, null, pack('V', 1234), 2);
+unset($tiff->IFDs['Exif']->tagTable[0xA001]);
+$tiff->addIFDRemoveList('GPSInfo');
+$tiff2 = parseTIFF($tiff->build());
+check("edit IFDs", ['0th', 'Exif'], array_keys($tiff2->IFDs));
+check("edit 0th tags", [0x010F, 0x0112, 0x013B, 0x8769], array_keys($tiff2->IFDs['0th']->tagTable));
+check("edit values", [[8], [2, 12, "Artist name\0"], [0x9000, 0xA002], [1234]],
+      [$tiff2->IFDs['0th']->tagTable[0x0112]->data,
+       [$tiff2->IFDs['0th']->tagTable[0x013B]->type, $tiff2->IFDs['0th']->tagTable[0x013B]->count,
+        $tiff2->IFDs['0th']->tagTable[0x013B]->data],
+       array_keys($tiff2->IFDs['Exif']->tagTable), $tiff2->IFDs['Exif']->tagTable[0xA002]->data]);
+$tiff = parseTIFF(file_get_contents("$dataDir/all-ii.tif"));
+$tiff->addIFDRemoveList('1th');
+$tiff->addIFDRemoveList('SubIFD1');
+$tiff->addIFDRemoveList('Interoperability');
+$tiff2 = parseTIFF($tiff->build());
+check("all-ii.tif remove IFDs", ['0th', 'SubIFD0', 'SubIFD0.next1', 'Exif', 'GPSInfo', '1th'], array_keys($tiff2->IFDs));
+check("all-ii.tif remove IFDs values", [[1, [$tiff2->IFDs['SubIFD0']->baseOffset]], false, [3], strips(3, 5, 2, 2)[2]],
+      [[$tiff2->IFDs['0th']->tagTable[0x014A]->count, $tiff2->IFDs['0th']->tagTable[0x014A]->data],
+       isset($tiff2->IFDs['Exif']->tagTable[0xA005]), $tiff2->IFDs['1th']->tagTable[0x0100]->data,
+       substr($tiff2->tiffData, $tiff2->IFDs['1th']->tagTable[0x0111]->data[2], 9)]);
+
+// dump(): no warnings / notices with every option
+$warnings = [];
+set_error_handler(function ($errno, $errstr, $errfile, $errline) use (&$warnings) {
+    $warnings []= "$errstr ($errfile:$errline)";
+    return true;
+});
+$dumps = [];
+foreach (array_diff($madeFiles, ['truncated.tif']) as $file) {
+    foreach ([[], ['name' => true], ['hexdump' => true], ['omit' => true], ['name' => true, 'hexdump' => true, 'omit' => true]] as $opts) {
+        list($out, $err) = dumpTIFF(parseTIFF(file_get_contents("$dataDir/$file")), $opts);
+        $dumps[$file][json_encode($opts)] = $out;
+        check("$file dump ".json_encode($opts), [null, 1], [$err, substr_count($out, "IFD:0th\n")]);
+    }
+}
+restore_error_handler();
+check("dump no warnings", [], $warnings);
+$out = $dumps['all-mm.tif']['{"name":true}'];
+foreach (["ByteOrder:MM:(BigEndian)\nTIFFVersion:0x002A\nIFD:0th\n",
+          "0x0100(ImageWidth): Type:SHORT Count:1 Data: [0]4\n",
+          "0xC000((Unknown)): Type:BYTE Count:3 Data: [0]0 [1]127 [2]255\n",
+          "0xC002((Unknown)): Type:SBYTE Count:3 Data: [0]-128 [1]-1 [2]127\n",
+          "0xC007((Unknown)): Type:FLOAT Count:1 Data: [0]1.5\n",
+          "0xC00A((Unknown)): Type:IFD Count:1 Data: [0]0\n",
+          "0xC00C((Unknown)): Type:LONG Count:1 Data: [0]4294967295\n",
+          "0xA002(PixelXDimension): Type:LONG Count:1 Data: [0]4\n",
+          "0x0000(GPSVersionID): Type:BYTE Count:4 Data: [0]2 [1]3 [2]0 [3]0\n"] as $line) {
+    check("all-mm.tif dump has ".json_encode($line), 1, substr_count($out, $line));
+}
+check("all-mm.tif dump SRATIONAL", 1, preg_match('/^ +0xC006\(\(Unknown\)\): Type:SRATIONAL Count:2 Offset:\d+ Data: \[0\]-1\/3=-0\.333+\d* \[1\]5\/-7=-0\.714285\d*$/m', $out));
+check("all-mm.tif dump IFD names", ['0th', 'SubIFD0', 'SubIFD0.next1', 'SubIFD1', 'Exif', 'Interoperability', 'GPSInfo', '1th', '2th'],
+      preg_match_all('/^IFD:(.*)$/m', $out, $m) ? $m[1] : null);
+check("all-ii.tif dump", 1, substr_count($dumps['all-ii.tif']['[]'], "ByteOrder:II(LittleEndian)\n"));
+check("MM and II dump the same tags", preg_replace('/^ByteOrder.*\n/', '', $dumps['all-mm.tif']['[]']),
+      preg_replace('/^ByteOrder.*\n/', '', $dumps['all-ii.tif']['[]']));
+check("dump all values", 1, preg_match('/ \[16\]16 \[17\]17 .* \[39\]39$/m', $dumps['all-mm.tif']['[]']));
+check("dump omit", 1, preg_match('/ \[16\]16 \.\.\. \[24\]24 .* \[39\]39$/m', $dumps['all-mm.tif']['{"omit":true}']));
+$hex = $dumps['all-mm.tif']['{"hexdump":true}'];
+check("dump hexdump header", 1, preg_match('/^0x00000000 +4d 4d 00 2a 00 00 00 08 /m', $hex));
+check("dump hexdump image data at the end", 1, preg_match('/\(useless scape\)\n(.*\n)*\z/', $hex));
+
+// broken input
+checkThrows("truncated.tif", '/getData|getUI|getSHORT|</', function () use ($dataDir) {
+    parseTIFF(file_get_contents("$dataDir/truncated.tif"));
+});
+$data = file_get_contents("$dataDir/all-ii.tif");
+checkThrows("unknown head", '/^Unknown head 6 byte/', function () use ($data) { parseTIFF("XX".substr($data, 2)); });
+checkThrows("empty input", '/^Unknown head 6 byte/', function () { parseTIFF(""); });
+checkThrows("header only", '/./', function () use ($data) { parseTIFF(substr($data, 0, 6)); });
+checkThrows("0th offset beyond the end", '/./', function () use ($data) {
+    parseTIFF(substr_replace($data, pack('V', 0x7fffffff), 4, 4));
+});
+checkThrows("unknown field type", '/unknown type 14/', function () use ($data) {
+    parseTIFF(substr_replace($data, pack('v', 14), 8 + 2 + 2, 2)); // type of the first entry
+});
+checkThrows("entry count beyond the end", '/./', function () use ($data) {
+    parseTIFF(substr_replace($data, pack('v', 0xFFFF), 8, 2));
+});
+checkThrows("value offset beyond the end", '/./', function () use ($data) { // BitsPerSample (4th entry)
+    parseTIFF(substr_replace($data, pack('V', strlen($data)), 8 + 2 + 12 * 3 + 8, 4));
+});
+$tiff = parseTIFF(substr_replace($data, pack('V', strlen($data)), // next IFD offset of 0th beyond the end
+                               8 + 2 + 12 * 33, 4));
+check("next IFD offset beyond the end ends the chain", ['0th', 'SubIFD0', 'SubIFD0.next1', 'SubIFD1', 'Exif', 'Interoperability', 'GPSInfo'],
+      array_keys($tiff->IFDs));
+$jpeg = file_get_contents("$dataDir/exif.jpg");
+checkThrows("JPEG without Exif", '/./', function () use ($jpeg) {
+    parseTIFF(str_replace("Exif\0\0", "Exix\0\0", $jpeg));
+});
+
+// every truncation of the files: an exception or a result, no warnings, no hang
+$code = <<<'CODE'
+require_once 'IO/TIFF.php';
+set_error_handler(function ($no, $str, $file, $line) { fwrite(STDERR, "WARNING: $str ($file:$line)\n"); return true; });
+$data = file_get_contents($argv[1]);
+$lastThrow = -1;
+for ($len = 0 ; $len < strlen($data) ; $len++) {
+    $tiff = new IO_TIFF();
+    try {
+        $tiff->parse(substr($data, 0, $len));
+    } catch (Exception $e) {
+        $lastThrow = $len;
+        continue;
+    }
+    ob_start();
+    $tiff->dump(['hexdump' => true, 'name' => true]);
+    ob_end_clean();
+    try {
+        $tiff->build();
+    } catch (Exception $e) {
+    }
+}
+echo "lastThrow:$lastThrow\n";
+CODE;
+foreach (array_diff($madeFiles, ['truncated.tif']) as $file) {
+    list($status, $out, $err) = runPHP(['-r', $code, "$dataDir/$file"]);
+    check("$file truncations", [0, ''], [$status, $err]);
+    check("$file truncations no warnings", 0, substr_count($out, "WARNING"));
+    $lastThrow = preg_match('/lastThrow:(-?\d+)/', $out, $m) ? (int) $m[1] : null;
+    if (substr($file, 0, 3) === 'all') {
+        // cut before the 1th IFD: some IFD or value of 0th is missing
+        $tiff = parseTIFF(file_get_contents("$dataDir/$file"));
+        check("$file truncations before 1th throw", true, $tiff->IFDs['1th']->baseOffset - 1 <= $lastThrow);
+    }
+}
+
+// sample/tiffdump.php
+foreach (array_merge(array_diff($madeFiles, ['truncated.tif']), glob(dirname(__FILE__).'/../test/*')) as $file) {
+    $path = (strpos($file, '/') === false) ? "$dataDir/$file" : $file;
+    // the hexdump of the large tracked files (whole image data) takes long
+    $optsList = (filesize($path) < 1000000) ? [[], ['-n'], ['-h'], ['-O'], ['-n', '-h', '-O']] : [['-n', '-O']];
+    foreach ($optsList as $opts) {
+        list($status, $out, $err) = runPHP(array_merge(['sample/tiffdump.php', '-f', $path], $opts));
+        check("tiffdump ".basename($path)." ".implode(' ', $opts), [0, '', 1],
+              [$status, $err, substr_count($out, "IFD:0th\n")]);
+    }
+}
+list($status, $out, $err) = runPHP(['sample/tiffdump.php', '-f', "$dataDir/exif.jpg"]);
+check("tiffdump JPEG", 0, strpos($out, "JPEG Format:\nExif Format:\nByteOrder:II(LittleEndian)\n"));
+list($status, $out, $err) = runPHP(['sample/tiffdump.php']);
+check("tiffdump usage", [1, ''], [$status, $out]);
+list($status, $out, $err) = runPHP(['sample/tiffdump.php', '-f', "$dataDir/truncated.tif"]);
+check("tiffdump truncated fails", true, $status > 0);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

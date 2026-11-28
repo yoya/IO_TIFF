@@ -852,6 +852,13 @@ check("tiffdump truncated fails", true, $status > 0);
 // TIFF 6.0 baseline tags that were missing from the name table
 check("tag name FillOrder", "FillOrder", IO_TIFF_Tag::getTagName(0x010A));
 check("tag name PageNumber", "PageNumber", IO_TIFF_Tag::getTagName(0x0129));
+check("tag name NewSubfileType", "NewSubfileType", IO_TIFF_Tag::getTagName(0x00FE));
+check("tag name Predictor", "Predictor", IO_TIFF_Tag::getTagName(0x013D));
+check("tag name ColorMap", "ColorMap", IO_TIFF_Tag::getTagName(0x0140));
+check("tag name TileOffsets", "TileOffsets", IO_TIFF_Tag::getTagName(0x0144));
+check("tag name ExtraSamples", "ExtraSamples", IO_TIFF_Tag::getTagName(0x0152));
+check("tag name SampleFormat", "SampleFormat", IO_TIFF_Tag::getTagName(0x0153));
+check("tag name JPEGACTables", "JPEGACTables", IO_TIFF_Tag::getTagName(0x0209));
 
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

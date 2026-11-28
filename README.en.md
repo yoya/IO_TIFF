@@ -44,7 +44,7 @@ IFD:0th
     BaseOffset:8 BaseSize:710
     ExtendOffset:722 ExtendSize:133698
     TagTable:(count=59)
-        0x00FE((Unknown)): Type:LONG Count:1 Data: [0]1
+        0x00FE(NewSubfileType): Type:LONG Count:1 Data: [0]1
         0x0100(ImageWidth): Type:LONG Count:1 Data: [0]256
         0x0101(ImageLength): Type:LONG Count:1 Data: [0]192
         0x0102(BitsPerSample): Type:SHORT Count:3 Offset:722 Data: [0]8 [1]8 [2]8

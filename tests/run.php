@@ -849,5 +849,9 @@ check("tiffdump usage", [1, ''], [$status, $out]);
 list($status, $out, $err) = runPHP(['sample/tiffdump.php', '-f', "$dataDir/truncated.tif"]);
 check("tiffdump truncated fails", true, $status > 0);
 
+// TIFF 6.0 baseline tags that were missing from the name table
+check("tag name FillOrder", "FillOrder", IO_TIFF_Tag::getTagName(0x010A));
+check("tag name PageNumber", "PageNumber", IO_TIFF_Tag::getTagName(0x0129));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

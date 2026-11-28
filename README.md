@@ -167,7 +167,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 
 - http://dsas.blog.klab.org/archives/52123322.html
 - http://www.vieas.com/exif23.html
-- https://partners.adobe.com/public/developer/en/tiff/TIFF6.pdf
+- https://download.osgeo.org/libtiff/doc/TIFF6.pdf
 
 ## IO_Bit の利用箇所
 

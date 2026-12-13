@@ -151,7 +151,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG
 # Known limitations
 
 - The IFDs that IFD-type tags point to are not read (except SubIFDs).
-- The types are TIFF 6.0 types 1 to 12 and IFD (13). Any other type throws an exception, and nothing can be read.
+- Supported field types include TIFF 6.0 types 1 to 12, IFD (13), and Exif 3.0 UTF-8 (129). UTF-8 retains the original bytes including the terminating NUL, without validation or conversion. Other types raise an exception.
 - `build()` does not reproduce the input bytes; it lays the data out again (gaps disappear and offsets change).
   - MakerNote and the like move as raw bytes, so those holding offsets from the start of the file inside them end up with wrong offsets.
   - These cannot be written and throw an exception: a pointer to an IFD that was not read (such as an IFD-type tag), FreeOffsets, the old JPEG tables (JPEGQTables and so on), and offsets outside the data.

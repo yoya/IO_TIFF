@@ -16,7 +16,8 @@ class IO_TIFF_Tag {
             $tag->data = null;
         } else {
             if (($tagType === 2 /*ASCII*/) ||
-                ($tagType === 7 /*UNDEFINED*/)) {
+                ($tagType === 7 /*UNDEFINED*/) ||
+                ($tagType === 129 /*UTF-8*/)) {
                 $data = $tagData;
             } else {
                 $bit = new IO_TIFF_Bit();
@@ -70,7 +71,9 @@ class IO_TIFF_Tag {
     }
     // value bytes in the byte order (not padded)
     function buildData($byteOrder) {
-        if (($this->type === 2 /*ASCII*/) || ($this->type === 7 /*UNDEFINED*/)) {
+        if (($this->type === 2 /*ASCII*/) ||
+            ($this->type === 7 /*UNDEFINED*/) ||
+            ($this->type === 129 /*UTF-8*/)) {
             return $this->data;
         }
         $bit = new IO_TIFF_Bit();
@@ -356,6 +359,7 @@ class IO_TIFF_Tag {
         static $elementSizeTable =
             [ /*BYTE*/     1 => 1, /*SBYTE*/      6 => 1,
               /*ASCII*/    2 => 1, /*UNDEFINED*/  7 => 1,
+              /*UTF-8*/  129 => 1,
               /*SHORT*/    3 => 2, /*SSHORT*/     8 => 2,
               /*LONG*/     4 => 4, /*SLONG*/      9 => 4,
               /*RATIONAL*/ 5 => 8, /*SRATIONAL*/ 10 => 8,
@@ -367,6 +371,7 @@ class IO_TIFF_Tag {
         static $tagTypeNameTable =
             [ 1 => "BYTE"    ,  6 => "SBYTE"    ,
               2 => "ASCII"   ,  7 => "UNDEFINED",
+              129 => "UTF-8",
               3 => "SHORT"   ,  8 => "SSHORT"   ,
               4 => "LONG"    ,  9 => "SLONG"    ,
               5 => "RATIONAL", 10 => "SRATIONAL",

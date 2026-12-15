@@ -777,9 +777,17 @@ checkThrows("header only", '/./', function () use ($data) { parseTIFF(substr($da
 checkThrows("0th offset beyond the end", '/./', function () use ($data) {
     parseTIFF(substr_replace($data, pack('V', 0x7fffffff), 4, 4));
 });
-checkThrows("unknown field type", '/unknown type 14/', function () use ($data) {
-    parseTIFF(substr_replace($data, pack('v', 14), 8 + 2 + 2, 2)); // type of the first entry
-});
+// an unknown field type (of the first entry): parse keeps the 4-byte value field, build refuses
+$unknown = substr_replace($data, pack('v', 14), 8 + 2 + 2, 2);
+$tiff = parseTIFF($unknown);
+$tagNo = unpack('v', substr($data, 8 + 2, 2))[1];
+$tag = $tiff->IFDs['0th']->tagTable[$tagNo];
+check("unknown field type: parsed", [14, null, null, substr($data, 8 + 2 + 8, 4)],
+      [$tag->type, $tag->offset, $tag->data, $tag->raw]);
+check("unknown field type: other IFDs", array_keys(parseTIFF($data)->IFDs), array_keys($tiff->IFDs));
+list($out, $err) = dumpTIFF($tiff, []);
+check("unknown field type: dump", [null, 1], [$err, preg_match('/Type:\(Unknown:14\) Count:\d+ Raw:[0-9a-f]{8}$/m', $out)]);
+check("unknown field type: build", sprintf('build: 0x%04X in IFD:0th has an unknown type 14 (not supported)', $tagNo), buildError($tiff));
 checkThrows("entry count beyond the end", '/./', function () use ($data) {
     parseTIFF(substr_replace($data, pack('v', 0xFFFF), 8, 2));
 });

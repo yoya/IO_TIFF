@@ -52,6 +52,13 @@ class IO_TIFF_IFD {
             $tagType  = $bit->getSHORT();
             $tagCount = $bit->getLONG();
 
+            if (! isset($elementSizeTable[$tagType])) {
+                // unknown type: the size is unknown, keep the value field as is
+                $tag = IO_TIFF_Tag::Factory($tagType, $tagCount, null, null, $bit->getByteOrder());
+                $tag->raw = $bit->getData(4);
+                $tagTable[$tagNo] = $tag;
+                continue;
+            }
             $tagOffset = null;
             $tagData = null;
             $dataSize = IO_TIFF_Tag::getDataSize($tagType, $tagCount);

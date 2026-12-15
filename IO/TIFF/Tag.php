@@ -6,6 +6,7 @@
 
 class IO_TIFF_Tag {
     var $type, $count, $offset, $data;
+    var $raw = null; // value field (4 bytes) of an unknown type, kept as is
     static function Factory($tagType, $tagCount, $tagOffset, $tagData, $byteOrder) {
         // echo "Factory: $tagType, $tagCount, $tagOffset, $tagData, $byteOrder\n";
         $tag = new IO_TIFF_Tag();
@@ -123,8 +124,11 @@ class IO_TIFF_Tag {
         $data = $this->data;
         //
         $tagTypeNameTable = self::getTypeNameTable();
-        $typeStr = $tagTypeNameTable[$type];
+        $typeStr = isset($tagTypeNameTable[$type]) ? $tagTypeNameTable[$type] : "(Unknown:$type)";
         echo " Type:$typeStr Count:".$this->count;
+        if ($this->raw !== null) {
+            echo " Raw:".bin2hex($this->raw);
+        }
         if ($offset !== null) {
             echo " Offset:".$offset;
         }

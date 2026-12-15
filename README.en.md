@@ -133,7 +133,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG
 |---|---|
 | `IO_TIFF` | The whole TIFF. `parse()` detects the input kind, checks the header (byte order `MM`/`II`, version 0x2A, or 0x01BC for JPEG XR), reads the IFDs and builds `IFDs` (IFD name → `IO_TIFF_IFD`). `dump()` / `build()` |
 | `IO_TIFF_IFD` | One IFD. It holds `tagTable` (tag ID → `IO_TIFF_Tag`), the position and size of the IFD itself (`baseOffset`, `baseSize`) and the range of the values stored outside the IFD (`extendOffset`, `extendSize`) |
-| `IO_TIFF_Tag` | One tag. It holds the type (`type`), count (`count`), value position (`offset`) and value (`data`). The tag name table (`getTagName()`) is here too |
+| `IO_TIFF_Tag` | One tag. It holds the type (`type`), count (`count`), value position (`offset`), value (`data`), and the value field of an unknown type (`raw`). The tag name table (`getTagName()`) is here too |
 | `IO_TIFF_Bit` | Extends `IO_Bit`. Reads and writes the TIFF 6.0 types (BYTE to DOUBLE) in the given byte order |
 
 - Input: data starting with `II`/`MM` is TIFF, `Exif\0\0` is Exif, and `FF D8` is JPEG. For Exif and JPEG the TIFF part inside is taken out and read, and `tiffData` holds that TIFF part.
@@ -151,7 +151,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (also for Exif or JPEG
 # Known limitations
 
 - The IFDs that IFD-type tags point to are not read (except SubIFDs).
-- Supported field types include TIFF 6.0 types 1 to 12, IFD (13), and Exif 3.0 UTF-8 (129). UTF-8 retains the original bytes including the terminating NUL, without validation or conversion. Other types raise an exception.
+- Supported field types include TIFF 6.0 types 1 to 12, IFD (13), and Exif 3.0 UTF-8 (129). UTF-8 retains the original bytes including the terminating NUL, without validation or conversion. A tag of any other type keeps its 4-byte value field as is in `raw`, since its size is unknown; `dump()` shows it as `Type:(Unknown:<type>)`, and `build()` throws an exception if such a tag is present.
 - `build()` does not reproduce the input bytes; it lays the data out again (gaps disappear and offsets change).
   - MakerNote and the like move as raw bytes, so those holding offsets from the start of the file inside them end up with wrong offsets.
   - These cannot be written and throw an exception: a pointer to an IFD that was not read (such as an IFD-type tag), FreeOffsets, the old JPEG tables (JPEGQTables and so on), and offsets outside the data.

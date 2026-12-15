@@ -133,7 +133,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 |---|---|
 | `IO_TIFF` | TIFF 全体。`parse()` で入力の種類を見分け、ヘッダ (バイトオーダー `MM`/`II`、バージョン 0x2A、JPEG XR は 0x01BC) を確かめ、IFD を読んで `IFDs` (IFD 名 → `IO_TIFF_IFD`) を作る。`dump()` / `build()` |
 | `IO_TIFF_IFD` | IFD 1 個。`tagTable` (タグ ID → `IO_TIFF_Tag`) と、IFD 本体の位置・大きさ (`baseOffset`, `baseSize`)、IFD の外に置かれた値の範囲 (`extendOffset`, `extendSize`) を持つ |
-| `IO_TIFF_Tag` | タグ 1 個。型 (`type`)、個数 (`count`)、値の位置 (`offset`)、値 (`data`) を持つ。タグ名の表 (`getTagName()`) もここ |
+| `IO_TIFF_Tag` | タグ 1 個。型 (`type`)、個数 (`count`)、値の位置 (`offset`)、値 (`data`)、知らない型のときの値の欄 (`raw`) を持つ。タグ名の表 (`getTagName()`) もここ |
 | `IO_TIFF_Bit` | `IO_Bit` の拡張。バイトオーダーに従って TIFF 6.0 の型 (BYTE〜DOUBLE) を読み書きする |
 
 - 入力: 先頭が `II`/`MM` なら TIFF、`Exif\0\0` なら Exif、`FF D8` なら JPEG とみなす。Exif と JPEG は中の TIFF 部分を取り出して読み、`tiffData` にはその TIFF 部分が入る。
@@ -151,7 +151,7 @@ file_put_contents('out.tiff', $tiff->build());    // TIFF (入力が Exif・JPEG
 # 既知の制限
 
 - IFD 型のタグが指す IFD は (SubIFDs 以外は) 読まない。
-- TIFF 6.0 の型 1〜12、IFD (13)、Exif 3.0 の UTF-8 (129) に対応します。UTF-8 は終端の NUL を含むバイト列のまま読み書きし、文字コードの検証や変換はしません。その他の型は例外になります。
+- TIFF 6.0 の型 1〜12、IFD (13)、Exif 3.0 の UTF-8 (129) に対応します。UTF-8 は終端の NUL を含むバイト列のまま読み書きし、文字コードの検証や変換はしません。その他の型のタグは、大きさが分からないので値の欄 (4 バイト) を `raw` にそのまま持ち、`dump()` は `Type:(Unknown:型番号)` と表示します。そのタグがあると `build()` は例外になります。
 - `build()` は元のバイト列をそのまま再現するのではなく、配置を詰め直す (隙間は無くなり、オフセットは変わる)。
   - MakerNote などはバイト列のまま別の位置へ移るので、ファイル先頭からのオフセットを中に持つものは、中のオフセットが合わなくなる。
   - 次のものは書き出せず例外になる: 読んでいない IFD を指すポインタ (IFD 型のタグなど)、FreeOffsets、旧 JPEG の表 (JPEGQTables など)、データの外を指すオフセット。
